@@ -124,6 +124,10 @@ textarea.input{resize:vertical;font-size:16px}
 .keypad button:active{background:#E3E7EC}
 .keypad button.k-ok{background:var(--navy);color:#fff;border-color:var(--navy)}
 .keypad button.k-fn{font-size:20px;color:var(--muted)}
+#q-pad{grid-template-columns:repeat(4,1fr)}
+.keypad button.k-op{background:#FFF1DC;color:#A55200;border-color:#F3C98B;font-size:30px}
+#q-kb{text-align:center;font-size:30px;margin:4px 0 6px}
+#q-kbtog{display:block;margin:0 auto 6px;font-size:15px}
 
 /* ---------- inicio ---------- */
 .cat-status{font-size:14px;color:var(--muted);margin:20px 2px;display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
@@ -366,7 +370,8 @@ textarea.input{resize:vertical;font-size:16px}
           <button data-v="FACTURA">FACTURA</button>
           <button data-v="NOTA DE CREDITO">NOTA DE CRÉDITO</button>
         </div>
-        <input id="nro" class="input input-big" type="text" placeholder="Nº de remito / factura" autocomplete="off" maxlength="40">
+        <input id="nro" class="input input-big" type="text" placeholder="Nº de remito / factura (opcional)" autocomplete="off" maxlength="40">
+        <div class="hint hidden" id="nro-hint">Si vinieron muchas facturas o remitos, dejalo vacío y escaneá todo junto: en la oficina se eligen las facturas.</div>
       </div>
 
       <div id="aj-box" class="hidden">
@@ -567,6 +572,8 @@ textarea.input{resize:vertical;font-size:16px}
   </div>
   <div class="qty-display"><span id="q-val">1</span><small id="q-unit">u</small></div>
   <div class="qty-conv hidden" id="q-conv"></div>
+  <input id="q-kb" class="input input-big hidden" type="text" inputmode="decimal" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="30" placeholder="Ej.: 15x13">
+  <button type="button" class="mini-link" id="q-kbtog">⌨️ Usar el teclado del celular</button>
   <div class="lotvenc hidden" id="q-lotvenc">
     <input id="q-lote" class="input" placeholder="Lote" maxlength="40" autocomplete="off">
     <input id="q-venc" class="input" type="date" title="Vencimiento">
@@ -855,7 +862,7 @@ function callGas(fn, args, timeoutMs, meta) {
 // =====================================================================
 //  VERSIÓN, MEDICIÓN DE TIEMPOS (etapa 1) Y PWA (etapa 2)
 // =====================================================================
-var FRONT_VERSION = '2.7.1';
+var FRONT_VERSION = '2.8.0';
 var API_REQUERIDA = 5;          // versión del servidor que necesita esta pantalla
 
 /** Compara la versión del servidor con la que espera la pantalla y avisa si hay que actualizar algo. */
@@ -1353,7 +1360,8 @@ function startNew(op) {
     : 'Fecha, hora y usuario se registran solos.';
   document.querySelector('#tipo-seg [data-v="FACTURA"]').classList.toggle('hidden', op !== 'RECEPCION');
   document.querySelector('#tipo-seg [data-v="NOTA DE CREDITO"]').classList.toggle('hidden', op !== 'DEVOLUCION');
-  $('nro').placeholder = inv ? 'Ej.: Góndola 4, Depósito, Lácteos' : op === 'DEVOLUCION' ? 'Nº de remito o nota de crédito (opcional)' : 'Nº de remito / factura';
+  $('nro').placeholder = inv ? 'Ej.: Góndola 4, Depósito, Lácteos' : op === 'DEVOLUCION' ? 'Nº de remito o nota de crédito (opcional)' : 'Nº de remito / factura (opcional)';
+  $('nro-hint').classList.toggle('hidden', op !== 'RECEPCION');
   $('nro').value = '';
   $('prov-search').value = '';
   setTipo('REMITO');
@@ -2011,8 +2019,50 @@ function buildKeypad(el, keys, onKey) {
 }
 
 // ---------- hoja de CANTIDAD
-buildKeypad($('q-pad'), ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'BORRAR', '0', '⌫'], function (k) {
+// v2.8: calculadora (× + −) para cargar la cantidad exacta, ej. 15 bultos de 13 → 15×13 = 195
+function qtyCalc(s) {
+  s = String(s || '').replace(/[xX*]/g, '×').replace(/-/g, '−').replace(/\s+/g, '');
+  if (!s || !/^[0-9×+−]+$/.test(s)) return null;
+  var tot = 0, partes = s.split(/(?=[+−])/);
+  for (var i = 0; i < partes.length; i++) {
+    var t = partes[i], sg = 1;
+    if (t.charAt(0) === '+') t = t.slice(1); else if (t.charAt(0) === '−') { sg = -1; t = t.slice(1); }
+    var fs = t.split('×'), p = 1;
+    for (var j = 0; j < fs.length; j++) { if (fs[j] === '') return null; p *= Number(fs[j]); }
+    tot += sg * p;
+  }
+  tot = Math.round(tot);
+  return tot < 0 ? 0 : Math.min(tot, 999999);
+}
+function qtyCuentaRes(e) { return qtyCalc(String(e || '').replace(/[×+−]$/, '')) || 0; }
+/** Muestra una cuenta en curso (la cantidad que se carga es el resultado). */
+function qtyExpr(e) {
+  var q = S.qty;
+  q.expr = e; q.fresh = false;
+  var r = qtyCuentaRes(e);
+  $('q-val').textContent = e || '0';
+  $('q-conv').textContent = '= ' + fmtN(r) + (q.unit === 'B' ? ' bultos' + (q.p ? ' = ' + fmtN(r * q.p.x) + ' unidades' : '') : ' unidades');
+  $('q-conv').classList.remove('hidden');
+  var lbl = { add: 'AGREGAR', edit: 'GUARDAR', inc: 'REGISTRAR', rect: 'CAMBIAR A' }[q.mode];
+  $('q-ok').textContent = lbl + ' ' + fmtN(r) + (q.unit === 'B' ? ' b' : ' u');
+  if (!QKB.desdeKb && !$('q-kb').classList.contains('hidden')) $('q-kb').value = e;
+}
+buildKeypad($('q-pad'), ['1', '2', '3', '×', '4', '5', '6', '+', '7', '8', '9', '−', 'BORRAR', '0', '⌫', '='], function (k) {
   if (!S.qty) return;
+  var q = S.qty, ops = '×+−';
+  if (k === '=') { if (q.expr != null) qtySet(String(qtyCuentaRes(q.expr)), false); return; }
+  if (ops.indexOf(k) >= 0) {
+    var b = q.expr != null ? q.expr : (q.fresh ? '' : q.val);
+    if (b === '' || b === '0') return;
+    if (ops.indexOf(b.slice(-1)) >= 0) b = b.slice(0, -1);
+    return qtyExpr(b + k);
+  }
+  if (q.expr != null) {
+    var ex = q.expr;
+    if (k === '⌫') ex = ex.slice(0, -1); else if (k === 'BORRAR') return qtySet('', false); else if (ex.length < 20) ex += k;
+    if (!/[×+−]/.test(ex)) return qtySet(ex.slice(0, 6), false);
+    return qtyExpr(ex);
+  }
   var v = S.qty.fresh ? '' : S.qty.val;
   if (k === '⌫') v = v.slice(0, -1);
   else if (k === 'BORRAR') v = '';
@@ -2020,7 +2070,50 @@ buildKeypad($('q-pad'), ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'BORRAR', 
   qtySet(v, false);
 });
 
+Array.prototype.forEach.call($('q-pad').children, function (b) {
+  if ('×+−'.indexOf(b.textContent) >= 0) b.className = 'k-op';
+  else if (b.textContent === '=') b.className = 'k-ok';
+});
+// v2.8: teclado del celular (se recuerda en este celular)
+var QKB = { celu: store.get('rm_qkb') === true, desdeKb: false, t: 0, ult: '', antes: '' };
+function qkbAplicar() {
+  var on = QKB.celu && !!S.qty;
+  $('q-kb').classList.toggle('hidden', !on);
+  $('q-pad').classList.toggle('hidden', on);
+  $('q-kbtog').textContent = on ? '🔢 Usar el teclado de la app' : '⌨️ Usar el teclado del celular';
+  if (on) {
+    $('q-kb').value = QKB.ult = QKB.antes = S.qty.expr != null ? S.qty.expr : (S.qty.fresh ? '' : S.qty.val);
+    setTimeout(function () { try { $('q-kb').focus({ preventScroll: true }); } catch (e) { $('q-kb').focus(); } }, 60);
+  }
+}
+$('q-kbtog').addEventListener('pointerdown', function (e) { e.preventDefault(); });
+$('q-kbtog').onclick = function () { QKB.celu = !QKB.celu; store.set('rm_qkb', QKB.celu); qkbAplicar(); };
+$('q-kb').addEventListener('input', function () {
+  if (!S.qty) return;
+  var v = this.value.replace(/[xX*]/g, '×').replace(/-/g, '−').replace(/[^0-9×+−]/g, '');
+  var ahora = Date.now();
+  if (ahora - QKB.t > 80) QKB.antes = QKB.ult;          // empieza una tanda de teclas: se guarda lo que había (el lector tipea muy rápido)
+  QKB.t = ahora; QKB.ult = v;
+  QKB.desdeKb = true;
+  try { if (/[×+−]/.test(v)) qtyExpr(v); else qtySet(v.slice(0, 6), false); } finally { QKB.desdeKb = false; }
+});
+$('q-kb').addEventListener('keydown', function (e) {
+  if (e.key !== 'Enter' && e.key !== 'Tab') return;
+  e.preventDefault();
+  var v = this.value.replace(/[xX*]/g, '×').replace(/-/g, '−').replace(/[^0-9×+−]/g, '');
+  var pre = QKB.antes || '', resto = v.indexOf(pre) === 0 ? v.slice(pre.length) : '';
+  if (S.qty && /^\d{8,}$/.test(resto)) {               // se escaneó un código con el foco acá: la cantidad es lo de antes
+    this.value = pre; QKB.ult = pre;
+    if (/[×+−]/.test(pre)) qtyExpr(pre); else qtySet(pre || '1', !pre);
+    onScan(resto, 'lector');
+    return;
+  }
+  qtyOk();
+});
+
 function qtySet(v, fresh) {
+  S.qty.expr = null;
+  if (!QKB.desdeKb && !$('q-kb').classList.contains('hidden')) $('q-kb').value = fresh ? '' : v;
   S.qty.val = v;
   S.qty.fresh = !!fresh;
   $('q-val').textContent = v === '' ? '0' : v;
@@ -2089,6 +2182,7 @@ function setupQtySheet(q) {
   $('q-delete').classList.toggle('hidden', q.mode !== 'edit');
   qtySet(q.val, true);
   openSheet('sh-qty');
+  qkbAplicar();
 }
 document.querySelectorAll('#q-mode button').forEach(function (b) {
   b.onclick = function () {
@@ -2132,6 +2226,7 @@ $('q-delete').onclick = function () {
 function qtyOk(silent) {
   var q = S.qty;
   if (!q) return true;
+  if (q.expr != null) { q.val = String(qtyCuentaRes(q.expr)); q.expr = null; }   // v2.8: una cuenta sin "=" vale su resultado
   var n = parseInt(q.val, 10) || 0;
   if (q.mode === 'rect') {
     var rl = S.rect && S.rect.map[q.cod];
@@ -3123,12 +3218,37 @@ function pintarCandidatas(c, d) {
     return enlazarBarraFx();
   }
   $('fx-body').innerHTML = '<div class="summary-card"><b>' + (d.lista ? 'Facturas de este proveedor' : 'Hay varias facturas posibles de este proveedor.') + '</b>' +
-    (d.aviso ? '<p class="fx-hint">' + esc(d.aviso) + '</p>' : '') + '<p class="fx-hint">Elegí la que corresponde a esta mercadería:</p></div>' +
+    (d.aviso ? '<p class="fx-hint">' + esc(d.aviso) + '</p>' : '') +
+    '<p class="fx-hint">Tocá <b>todas</b> las facturas que vinieron con esta mercadería (pueden ser varias) y después <b>Comparar</b>.</p></div>' +
     c.map(function (f, i) {
-      return '<button class="btn btn-ghost btn-lg" style="width:100%;margin:4px 0" data-fx="' + i + '">Nº ' + esc(f.nro) + ' · ' + esc(f.fecha) + ' · ' + fmtN(f.renglones) + ' renglones' +
-        (f.origen ? ' · ' + esc(f.origen) : '') + (f.actual ? ' · ✔ actual' : '') + '</button>';
-    }).join('') + barraFx();
-  document.querySelectorAll('[data-fx]').forEach(function (b) { b.onclick = function () { compararFactura(null, c[+b.getAttribute('data-fx')].id); }; });
+      return '<button class="btn btn-ghost btn-lg" style="width:100%;margin:4px 0;text-align:left" data-fx="' + i + '"></button>';
+    }).join('') +
+    '<button class="btn btn-primary btn-lg" style="width:100%;margin:8px 0" id="fx-comp-sel"></button>' + barraFx();
+  // v2.8: se pueden tildar varias facturas (pedidos grandes con muchas facturas y remitos)
+  var sel = {};
+  c.forEach(function (f, i) { if (f.actual) sel[i] = 1; });
+  if (c.length === 1) sel[0] = 1;
+  var pintarSel = function () {
+    var n = 0;
+    document.querySelectorAll('[data-fx]').forEach(function (b) {
+      var i = +b.getAttribute('data-fx'), f = c[i], on = !!sel[i];
+      if (on) n++;
+      b.textContent = (on ? '☑ ' : '☐ ') + 'Nº ' + f.nro + ' · ' + f.fecha + ' · ' + fmtN(f.renglones) + ' renglones' +
+        (f.origen ? ' · ' + f.origen : '') + (f.actual ? ' · ✔ actual' : '');
+      b.classList.toggle('btn-primary', on); b.classList.toggle('btn-ghost', !on);
+    });
+    $('fx-comp-sel').textContent = n ? 'Comparar con ' + n + (n === 1 ? ' factura' : ' facturas juntas') : 'Tocá una o más facturas';
+    $('fx-comp-sel').disabled = !n;
+  };
+  document.querySelectorAll('[data-fx]').forEach(function (b) {
+    b.onclick = function () { var i = +b.getAttribute('data-fx'); if (sel[i]) delete sel[i]; else sel[i] = 1; pintarSel(); };
+  });
+  $('fx-comp-sel').onclick = function () {
+    var ids = c.filter(function (f, i) { return sel[i]; }).map(function (f) { return f.id; });
+    if (!ids.length) return toast('Tocá una o más facturas', 'err');
+    compararFactura(null, ids.join('+'));
+  };
+  pintarSel();
   enlazarBarraFx();
 }
 function plata(n) { return '$ ' + Number(Math.abs(n) || 0).toLocaleString('es-AR', { maximumFractionDigits: 0 }); }
@@ -3136,7 +3256,7 @@ function claseFx(e) { return 'fx-' + String(e).split(/[ ·]/)[0].replace('Á', '
 function pintarFactura(d) {
   FX.data = d;
   var f = d.factura, t = d.totales, admin = S.user.rol === 'ADMIN';
-  $('fx-head').innerHTML = '<div class="big">' + esc(f.proveedor || FX.rec.proveedor) + '</div>Factura Nº <b>' + esc(f.nro) + '</b>' + (f.fecha ? ' · ' + esc(f.fecha) : '') +
+  $('fx-head').innerHTML = '<div class="big">' + esc(f.proveedor || FX.rec.proveedor) + '</div>' + (String(f.id || '').indexOf('+') >= 0 ? 'Facturas Nº ' : 'Factura Nº ') + '<b>' + esc(f.nro) + '</b>' + (f.fecha ? ' · ' + esc(f.fecha) : '') +
     '<br><span class="fx-hint">Recepción ' + esc(FX.rec.id) + (f.como ? ' · emparejada por ' + esc(f.como) : '') + '</span>' +
     (f.archivoId ? '<br><a href="https://drive.google.com/file/d/' + encodeURIComponent(f.archivoId) + '/view" target="_blank" rel="noopener">Ver factura</a>' : '');
   var h = '<div class="fx-tot"><div class="t-ok"><b>' + t.ok + '</b><span>✔ Correctos</span></div><div class="t-falta"><b>' + t.faltan + '</b><span>✖ Faltan</span></div>' +
