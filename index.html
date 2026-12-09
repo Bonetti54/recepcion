@@ -613,6 +613,7 @@ textarea.input{resize:vertical;font-size:16px}
   <div class="unk-title">PRODUCTO NO IDENTIFICADO</div>
   <div class="unk-code" id="unk-code"></div>
   <p class="muted center">El código no está en el maestro de SIGA. No se asigna a ningún artículo automáticamente.</p>
+  <button class="btn btn-confirm btn-lg hidden" id="unk-caja">📦 ¿Es una caja? Agregar el artículo de adentro</button>
   <button class="btn btn-warn btn-lg" id="unk-inc">REGISTRAR INCIDENCIA</button>
   <button class="btn btn-ghost btn-lg" id="unk-search">Buscar el artículo por nombre</button>
   <button class="btn btn-ghost" id="unk-cancel">Cancelar</button>
@@ -1955,6 +1956,11 @@ function onScan(raw, source) {
     if (S.qty.mode === 'add' && !qtyOk(true)) return;
     if (S.qty && S.qty.mode !== 'add') closeSheets();
   }
+  if (S.cajaPend && code !== S.cajaPend) {       // v2.9: se escaneó una unidad de adentro de la caja nueva
+    var ru = lookup(code, false);
+    if (ru.matches.length === 1) { var cpn = S.cajaPend; closeSheets(true); if (source === 'camara') closeCamera(); beep(true); cajaRecepPedirN(cpn, ru.matches[0], false); return; }
+  }
+  S.cajaPend = null;
   closeSheets(true);
   if (source === 'camara') closeCamera();
   else if (source === 'lector' || source === 'campo') { S.camMode = false; if (cam) closeCamera(); }
@@ -1998,7 +2004,7 @@ function openSheet(id) {
 function closeSheets(keepFocus) {
   document.querySelectorAll('.sheet').forEach(function (s) { s.classList.add('hidden'); });
   $('backdrop').classList.add('hidden');
-  S.qty = null;
+  S.qty = null; S.cajaPend = null;
   if (!keepFocus) { refocusScan(); camResume(); }
 }
 $('backdrop').onclick = function () { if (cam || !$('sh-cam').classList.contains('hidden')) { S.camMode = false; closeCamera(); } closeSheets(); };
@@ -2279,7 +2285,63 @@ function qtyOk(silent) {
 function openUnknown(code) {
   $('unk-code').textContent = code;
   S.unknownCode = code;
+  $('unk-caja').classList.toggle('hidden', !puedeCajas() || code.length < 8);   // v2.9: ofrece enseñar la caja
   openSheet('sh-unknown');
+}
+// ---------- v2.9: CAJA DESCONOCIDA EN UNA RECEPCIÓN: agregar el artículo de adentro
+/** Dígito verificador EAN-13 de 12 dígitos. */
+function ean13Dig(d12) { var s = 0, i; for (i = 0; i < 12; i++) s += (+d12.charAt(i)) * (i % 2 ? 3 : 1); return (10 - s % 10) % 10; }
+/** Un código de caja de 14 dígitos (DUN-14/ITF-14) suele ser: 1 dígito de empaque + los 12 primeros del EAN-13 de la unidad + dígito nuevo.
+ *  Devuelve los artículos del maestro cuyo EAN es ese (o [] si no hay). Sin IA, sin gastar nada. */
+function deducirUnidadDeCaja(code) {
+  if (!/^\d{14}$/.test(code) || code.charAt(0) === '0') return [];
+  var body = code.substring(1, 13), ean = body + ean13Dig(body);
+  var r = lookup(ean, false);
+  return r.matches.length ? r.matches : [];
+}
+$('unk-caja').onclick = function () {
+  var code = S.unknownCode;
+  closeSheets(true);
+  var m = deducirUnidadDeCaja(code);
+  if (m.length === 1) return cajaRecepPedirN(code, m[0], true);
+  S.cajaPend = code;
+  if (m.length > 1) { S.searchFromUnknown = null; $('s-input').value = ''; $('s-hint').innerHTML = '<b>Esta caja puede ser de varios artículos.</b> Elegí el de adentro:'; renderResults(m, ''); openSheet('sh-search'); return; }
+  $('s-input').value = '';
+  openSheet('sh-search');
+  $('s-hint').innerHTML = '<b>📦 Caja ' + esc(cola(code)) + '</b>: escaneá una <b>unidad de adentro</b> o escribí el nombre del artículo.';
+  renderSearch();
+  setTimeout(function () { $('s-input').focus(); }, 60);
+};
+/** Pregunta cuántas trae, guarda la caja (apiAprenderCaja) y suma las unidades a la recepción. */
+function cajaRecepPedirN(code, p, deducida) {
+  S.cajaPend = null;
+  var def = p.x > 1 ? p.x : '';
+  modal('📦 Caja nueva', '<p>' + (deducida ? 'Por el código parece la caja de:' : 'Caja de:') + '<br><b>' + esc(p.d) + '</b> ' + esc(p.p) +
+    '<br><span class="muted">Caja ' + esc(cola(code)) + (p.x > 1 ? ' · el catálogo dice bulto x' + p.x : '') + '</span></p>' +
+    '<label class="field-label">¿Cuántas unidades trae la caja?</label>' +
+    '<input id="cr-n" class="input input-big" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" value="' + esc(def) + '">',
+    [{ label: 'Cancelar', value: false }, { label: 'GUARDAR Y SUMAR', value: true, cls: 'btn-primary' }]).then(function (ok) {
+    var n = parseInt(($('cr-n') || {}).value, 10) || 0;
+    if (!ok) { refocusScan(); camResume(); return; }
+    if (n < 2 || n > 9999) { toast('Poné cuántas unidades trae (2 o más)', 'err'); return cajaRecepPedirN(code, p, deducida); }
+    busy(true, 'Guardando la caja…');
+    var ub = S.cat.ub.get(p.c) || '';
+    call('apiAprenderCaja', S.token, { caja: code, codigo: p.c, unidades: n, proveedor: '', unidadBarras: ub, descNueva: '', esCaja: false, ver: S.cat.version }).then(function (res) {
+      busy(false);
+      if (res.codigo) {
+        catPonerCaja(code, res.codigo, res.unidades);
+        catGuardarCambio(res, function (d) { d.cj = (d.cj || []).filter(function (r) { return r[0] !== code; }); d.cj.push([code, res.codigo, res.unidades]); });
+      }
+      var lc = addToRecep(p.c, ub, 0, n);
+      renderRecep();
+      beep(true);
+      showLastScan('📦 Caja nueva: ' + p.d + '  +' + fmtN(n) + ' u  (total ' + fmtN(lineUnits(lc)) + ')', true);
+    }).catch(function (e) {
+      busy(false); beep(false);
+      alertMsg(e.code === 'PERMISO' ? 'No podés enseñar cajas' : 'No se pudo guardar la caja', e.msg);
+    }).then(function () { refocusScan(); camResume(); });
+  });
+  setTimeout(function () { var el = $('cr-n'); if (el) { el.focus(); el.select(); } }, 60);
 }
 $('unk-cancel').onclick = function () { closeSheets(); };
 $('unk-inc').onclick = function () { var c = S.unknownCode; closeSheets(true); openQtyInc(c); };
@@ -2317,9 +2379,10 @@ function renderResults(list, code) {
     b.innerHTML = '<div class="grow"><div class="t">' + esc(p.d) + '</div><div class="s">' + esc(p.p) + ' · Cód. ' + esc(p.c) +
       (p.a ? '' : ' · DE BAJA EN SIGA') + '</div></div>';
     b.onclick = function () {
-      var fu = S.searchFromUnknown;
+      var fu = S.searchFromUnknown, cp = S.cajaPend;
       closeSheets(true);
       if (S.screen === 'rect') { rectPick(p); return; }
+      if (cp) { cajaRecepPedirN(cp, p, false); return; }   // v2.9
       if (fu) {
         setupQtySheet({ mode: 'add', p: p, bc: '', val: '1', fromUnknown: fu });
       } else openQtyAdd(p, code || '');
