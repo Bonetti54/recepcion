@@ -863,7 +863,7 @@ function callGas(fn, args, timeoutMs, meta) {
 // =====================================================================
 //  VERSIÓN, MEDICIÓN DE TIEMPOS (etapa 1) Y PWA (etapa 2)
 // =====================================================================
-var FRONT_VERSION = '2.9.0';
+var FRONT_VERSION = '2.9.2';
 var API_REQUERIDA = 5;          // versión del servidor que necesita esta pantalla
 
 /** Compara la versión del servidor con la que espera la pantalla y avisa si hay que actualizar algo. */
@@ -1771,10 +1771,17 @@ function incMenu(x) {
   });
 }
 
-function showLastScan(msg, ok) {
+function showLastScan(msg, ok, editKey) {
   var el = $('last-scan');
   el.textContent = msg;
   el.className = 'last-scan ' + (ok ? 'ok' : 'err');
+  if (editKey) {   // v2.9.2: caja escaneada => botón para cambiar la cantidad de esa línea
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn btn-ghost'; b.textContent = '✏️ Cambiar cantidad';
+    b.style.cssText = 'margin:8px 0 0;min-height:44px;font-size:16px';
+    b.onclick = function () { closeSheets(true); openQtyEdit(editKey); };
+    el.appendChild(b);
+  }
 }
 
 /** Agrega cantidad a la operación (acumula si el artículo ya está). */
@@ -1973,7 +1980,7 @@ function onScan(raw, source) {
     beep(true);
     var lc = addToRecep(pc.c, S.cat.ub.get(pc.c) || '', 0, caja.n);
     renderRecep();
-    showLastScan('📦 Caja: ' + pc.d + '  +' + fmtN(caja.n) + ' u  (total ' + fmtN(lineUnits(lc)) + ')', true);
+    showLastScan('📦 Caja: ' + pc.d + '  +' + fmtN(caja.n) + ' u  (total ' + fmtN(lineUnits(lc)) + ')', true, lc.k);
     refocusScan(); camResume();
     return;
   }
@@ -2335,7 +2342,7 @@ function cajaRecepPedirN(code, p, deducida) {
       var lc = addToRecep(p.c, ub, 0, n);
       renderRecep();
       beep(true);
-      showLastScan('📦 Caja nueva: ' + p.d + '  +' + fmtN(n) + ' u  (total ' + fmtN(lineUnits(lc)) + ')', true);
+      showLastScan('📦 Caja nueva: ' + p.d + '  +' + fmtN(n) + ' u  (total ' + fmtN(lineUnits(lc)) + ')', true, lc.k);
     }).catch(function (e) {
       busy(false); beep(false);
       alertMsg(e.code === 'PERMISO' ? 'No podés enseñar cajas' : 'No se pudo guardar la caja', e.msg);
