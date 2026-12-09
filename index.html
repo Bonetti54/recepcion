@@ -863,7 +863,7 @@ function callGas(fn, args, timeoutMs, meta) {
 // =====================================================================
 //  VERSIÓN, MEDICIÓN DE TIEMPOS (etapa 1) Y PWA (etapa 2)
 // =====================================================================
-var FRONT_VERSION = '2.8.0';
+var FRONT_VERSION = '2.9.0';
 var API_REQUERIDA = 5;          // versión del servidor que necesita esta pantalla
 
 /** Compara la versión del servidor con la que espera la pantalla y avisa si hay que actualizar algo. */
@@ -2285,7 +2285,7 @@ function qtyOk(silent) {
 function openUnknown(code) {
   $('unk-code').textContent = code;
   S.unknownCode = code;
-  $('unk-caja').classList.toggle('hidden', !puedeCajas() || code.length < 8);   // v2.9: ofrece enseñar la caja
+  $('unk-caja').classList.toggle('hidden', code.length < 6);   // v2.9: ofrece enseñar la caja
   openSheet('sh-unknown');
 }
 // ---------- v2.9: CAJA DESCONOCIDA EN UNA RECEPCIÓN: agregar el artículo de adentro
