@@ -863,7 +863,7 @@ function callGas(fn, args, timeoutMs, meta) {
 // =====================================================================
 //  VERSIÓN, MEDICIÓN DE TIEMPOS (etapa 1) Y PWA (etapa 2)
 // =====================================================================
-var FRONT_VERSION = '2.9.2';
+var FRONT_VERSION = '2.9.3';
 var API_REQUERIDA = 5;          // versión del servidor que necesita esta pantalla
 
 /** Compara la versión del servidor con la que espera la pantalla y avisa si hay que actualizar algo. */
@@ -1966,6 +1966,7 @@ function onScan(raw, source) {
   if (S.cajaPend && code !== S.cajaPend) {       // v2.9: se escaneó una unidad de adentro de la caja nueva
     var ru = lookup(code, false);
     if (ru.matches.length === 1) { var cpn = S.cajaPend; closeSheets(true); if (source === 'camara') closeCamera(); beep(true); cajaRecepPedirN(cpn, ru.matches[0], false); return; }
+    if (!ru.matches.length) { var cpn2 = S.cajaPend; closeSheets(true); if (source === 'camara') closeCamera(); beep(false); cajaRecepProductoNuevo(cpn2, code); return; }   // unidad tampoco existe: producto nuevo
   }
   S.cajaPend = null;
   closeSheets(true);
@@ -2315,10 +2316,33 @@ $('unk-caja').onclick = function () {
   if (m.length > 1) { S.searchFromUnknown = null; $('s-input').value = ''; $('s-hint').innerHTML = '<b>Esta caja puede ser de varios artículos.</b> Elegí el de adentro:'; renderResults(m, ''); openSheet('sh-search'); return; }
   $('s-input').value = '';
   openSheet('sh-search');
-  $('s-hint').innerHTML = '<b>📦 Caja ' + esc(cola(code)) + '</b>: escaneá una <b>unidad de adentro</b> o escribí el nombre del artículo.';
+  $('s-hint').innerHTML = '<b>📦 Caja ' + esc(cola(code)) + '</b>: <b>escaneá una unidad de adentro</b> (si el producto es nuevo, lo registramos) o escribí el nombre del artículo.';
   renderSearch();
   setTimeout(function () { $('s-input').focus(); }, 60);
 };
+/** v2.9.3: la caja Y la unidad de adentro son nuevas: se registran las dos (el producto va a ALTAS_SUGERIDAS para darlo de alta en SIGA). */
+function cajaRecepProductoNuevo(caja, unidad) {
+  S.cajaPend = null;
+  modal('🆕 Producto nuevo', '<p>La caja <b>' + esc(cola(caja)) + '</b> y su unidad <b>' + esc(unidad) + '</b> no están en el maestro de SIGA. Se guardan las dos y el producto queda para dar de alta en SIGA.</p>' +
+    '<label class="field-label">¿Qué producto es?</label><input id="cn-desc" class="input" maxlength="120" autocomplete="off" placeholder="Marca, producto y contenido">' +
+    '<label class="field-label">¿Cuántas unidades trae la caja?</label><input id="cn-n" class="input input-big" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off">',
+    [{ label: 'Cancelar', value: false }, { label: 'GUARDAR', value: true, cls: 'btn-primary' }]).then(function (ok) {
+    var desc = (($('cn-desc') || {}).value || '').trim(), n = parseInt(($('cn-n') || {}).value, 10) || 0;
+    if (!ok) { refocusScan(); camResume(); return; }
+    if (desc.length < 3 || n < 2) { toast('Completá qué producto es y cuántas trae', 'err'); return cajaRecepProductoNuevo(caja, unidad); }
+    busy(true, 'Guardando la caja y el producto…');
+    call('apiAprenderCaja', S.token, { caja: caja, codigo: '', unidades: n, proveedor: '', unidadBarras: unidad, descNueva: desc, esCaja: false, ver: S.cat.version }).then(function (res) {
+      busy(false); beep(true);
+      toast('🆕 Guardado: ' + desc.toUpperCase() + ' · la caja trae ' + n + ' u. Falta el alta en SIGA.', 'ok');
+      showLastScan('🆕 Producto nuevo + caja guardados: ' + desc.toUpperCase() + ' (caja x' + n + '). Registrá la cantidad como incidencia.', true);
+      openQtyInc(unidad, desc.toUpperCase());   // el producto todavía no está en el catálogo: la cantidad queda como incidencia
+    }).catch(function (e) {
+      busy(false); beep(false);
+      alertMsg(e.code === 'PERMISO' ? 'No podés enseñar cajas' : 'No se pudo guardar', e.msg || e.message || '');
+    }).then(function () { refocusScan(); camResume(); });
+  });
+  setTimeout(function () { var el = $('cn-desc'); if (el) el.focus(); }, 60);
+}
 /** Pregunta cuántas trae, guarda la caja (apiAprenderCaja) y suma las unidades a la recepción. */
 function cajaRecepPedirN(code, p, deducida) {
   S.cajaPend = null;
