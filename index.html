@@ -633,7 +633,7 @@ textarea.input{resize:vertical;font-size:16px}
 <!-- Cámara -->
 <div class="sheet sheet-tall hidden" id="sh-cam">
   <div class="sheet-grip"></div>
-  <div class="cam-title">Escanear con cámara</div>
+  <div class="cam-title" id="cam-title">Escanear con cámara</div>
   <div id="cam-reader" class="cam-reader"></div>
   <p class="hint center" id="cam-msg"></p>
   <label class="btn btn-primary btn-lg file-btn hidden" id="cam-photo">
@@ -641,6 +641,7 @@ textarea.input{resize:vertical;font-size:16px}
     <input type="file" id="cam-file" accept="image/*" capture="environment">
   </label>
   <div id="cam-file-reader" class="hidden"></div>
+  <button class="btn btn-warn btn-lg hidden" id="cam-bypn">Buscar por nombre</button>
   <button class="btn btn-ghost btn-lg" id="cam-close">Cerrar cámara (volver al lector)</button>
 </div>
 
@@ -863,7 +864,7 @@ function callGas(fn, args, timeoutMs, meta) {
 // =====================================================================
 //  VERSIÓN, MEDICIÓN DE TIEMPOS (etapa 1) Y PWA (etapa 2)
 // =====================================================================
-var FRONT_VERSION = '2.9.4';
+var FRONT_VERSION = '2.9.5';
 var API_REQUERIDA = 5;          // versión del servidor que necesita esta pantalla
 
 /** Compara la versión del servidor con la que espera la pantalla y avisa si hay que actualizar algo. */
@@ -2319,6 +2320,13 @@ $('unk-caja').onclick = function () {
 /** v2.9.4: pide escanear una unidad de adentro (o buscar por nombre) para la caja nueva. */
 function cajaRecepEscanear(code) {
   S.cajaPend = code;
+  if (window.Html5Qrcode) { openCamera(); return; }   // v2.9.5: abre la cámara para escanear la unidad de adentro
+  cajaRecepBuscar(code);
+}
+function cajaRecepBuscar(code) {
+  S.cajaPend = code;
+  S.camMode = false; if (cam) closeCamera();
+  $('sh-cam').classList.add('hidden');
   $('s-input').value = '';
   openSheet('sh-search');
   $('s-hint').innerHTML = '<b>📦 Caja ' + esc(cola(code)) + '</b>: <b>escaneá una unidad de adentro</b> (si el producto es nuevo, lo registramos) o escribí el nombre del artículo.';
@@ -2727,6 +2735,8 @@ function stopCam(inst) {
 function openCamera() {
   S.camMode = true;
   openSheet('sh-cam');
+  $('cam-title').textContent = S.cajaPend ? '📦 Escaneá una UNIDAD de adentro de la caja' : 'Escanear con cámara';
+  $('cam-bypn').classList.toggle('hidden', !S.cajaPend);
   $('cam-msg').textContent = 'Iniciando cámara…';
   $('cam-photo').classList.add('hidden');
   if (!window.Html5Qrcode) return camFallback('No se pudo cargar el lector de la cámara. Revisá la conexión.');
@@ -2784,6 +2794,7 @@ function camResume() {
   if (!S.camMode || (S.screen !== 'recep' && S.screen !== 'cajas') || anySheetOpen() || !$('modal').classList.contains('hidden')) return;
   setTimeout(function () { if (S.camMode && (S.screen === 'recep' || S.screen === 'cajas') && !anySheetOpen() && $('modal').classList.contains('hidden')) openCamera(); }, 250);
 }
+$('cam-bypn').onclick = function () { var c = S.cajaPend; if (c) cajaRecepBuscar(c); };
 $('cam-close').onclick = function () { S.camMode = false; closeCamera(); closeSheets(); };
 
 $('cam-file').addEventListener('change', function () {
