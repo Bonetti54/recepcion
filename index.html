@@ -863,7 +863,7 @@ function callGas(fn, args, timeoutMs, meta) {
 // =====================================================================
 //  VERSIÓN, MEDICIÓN DE TIEMPOS (etapa 1) Y PWA (etapa 2)
 // =====================================================================
-var FRONT_VERSION = '2.9.3';
+var FRONT_VERSION = '2.9.4';
 var API_REQUERIDA = 5;          // versión del servidor que necesita esta pantalla
 
 /** Compara la versión del servidor con la que espera la pantalla y avisa si hay que actualizar algo. */
@@ -2314,12 +2314,17 @@ $('unk-caja').onclick = function () {
   if (m.length === 1) return cajaRecepPedirN(code, m[0], true);
   S.cajaPend = code;
   if (m.length > 1) { S.searchFromUnknown = null; $('s-input').value = ''; $('s-hint').innerHTML = '<b>Esta caja puede ser de varios artículos.</b> Elegí el de adentro:'; renderResults(m, ''); openSheet('sh-search'); return; }
+  cajaRecepEscanear(code);
+};
+/** v2.9.4: pide escanear una unidad de adentro (o buscar por nombre) para la caja nueva. */
+function cajaRecepEscanear(code) {
+  S.cajaPend = code;
   $('s-input').value = '';
   openSheet('sh-search');
   $('s-hint').innerHTML = '<b>📦 Caja ' + esc(cola(code)) + '</b>: <b>escaneá una unidad de adentro</b> (si el producto es nuevo, lo registramos) o escribí el nombre del artículo.';
   renderSearch();
   setTimeout(function () { $('s-input').focus(); }, 60);
-};
+}
 /** v2.9.3: la caja Y la unidad de adentro son nuevas: se registran las dos (el producto va a ALTAS_SUGERIDAS para darlo de alta en SIGA). */
 function cajaRecepProductoNuevo(caja, unidad) {
   S.cajaPend = null;
@@ -2349,11 +2354,17 @@ function cajaRecepPedirN(code, p, deducida) {
   var def = p.x > 1 ? p.x : '';
   modal('📦 Caja nueva', '<p>' + (deducida ? 'Por el código parece la caja de:' : 'Caja de:') + '<br><b>' + esc(p.d) + '</b> ' + esc(p.p) +
     '<br><span class="muted">Caja ' + esc(cola(code)) + (p.x > 1 ? ' · el catálogo dice bulto x' + p.x : '') + '</span></p>' +
-    '<label class="field-label">¿Cuántas unidades trae la caja?</label>' +
-    '<input id="cr-n" class="input input-big" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" value="' + esc(def) + '">',
-    [{ label: 'Cancelar', value: false }, { label: 'GUARDAR Y SUMAR', value: true, cls: 'btn-primary' }]).then(function (ok) {
+    '<label class="field-label">¿Cuántas unidades trae cada caja?</label>' +
+    '<input id="cr-n" class="input input-big" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" value="' + esc(def) + '">' +
+    '<label class="field-label">¿Cuántas cajas vinieron en esta recepción?</label>' +
+    '<input id="cr-c" class="input input-big" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" value="1">',
+    [{ label: 'Cancelar', value: false }].concat(deducida ? [{ label: 'NO ES ESTE: escanear el de adentro', value: 'otro', cls: 'btn-warn' }] : [])
+      .concat([{ label: 'GUARDAR Y SUMAR', value: true, cls: 'btn-primary' }])).then(function (ok) {
     var n = parseInt(($('cr-n') || {}).value, 10) || 0;
+    var nc = parseInt(($('cr-c') || {}).value, 10) || 0;
+    if (ok === 'otro') { cajaRecepEscanear(code); return; }
     if (!ok) { refocusScan(); camResume(); return; }
+    if (nc < 1 || nc > 999) { toast('Poné cuántas cajas vinieron (1 o más)', 'err'); return cajaRecepPedirN(code, p, deducida); }
     if (n < 2 || n > 9999) { toast('Poné cuántas unidades trae (2 o más)', 'err'); return cajaRecepPedirN(code, p, deducida); }
     busy(true, 'Guardando la caja…');
     var ub = S.cat.ub.get(p.c) || '';
@@ -2363,10 +2374,10 @@ function cajaRecepPedirN(code, p, deducida) {
         catPonerCaja(code, res.codigo, res.unidades);
         catGuardarCambio(res, function (d) { d.cj = (d.cj || []).filter(function (r) { return r[0] !== code; }); d.cj.push([code, res.codigo, res.unidades]); });
       }
-      var lc = addToRecep(p.c, ub, 0, n);
+      var lc = addToRecep(p.c, ub, 0, n * nc);
       renderRecep();
       beep(true);
-      showLastScan('📦 Caja nueva: ' + p.d + '  +' + fmtN(n) + ' u  (total ' + fmtN(lineUnits(lc)) + ')', true, lc.k);
+      showLastScan('📦 Caja nueva: ' + p.d + '  +' + fmtN(n * nc) + ' u  (total ' + fmtN(lineUnits(lc)) + ')', true, lc.k);
     }).catch(function (e) {
       busy(false); beep(false);
       alertMsg(e.code === 'PERMISO' ? 'No podés enseñar cajas' : 'No se pudo guardar la caja', e.msg);
