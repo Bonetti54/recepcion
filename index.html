@@ -864,7 +864,7 @@ function callGas(fn, args, timeoutMs, meta) {
 // =====================================================================
 //  VERSIÓN, MEDICIÓN DE TIEMPOS (etapa 1) Y PWA (etapa 2)
 // =====================================================================
-var FRONT_VERSION = '2.9.5';
+var FRONT_VERSION = '2.9.6';
 var API_REQUERIDA = 5;          // versión del servidor que necesita esta pantalla
 
 /** Compara la versión del servidor con la que espera la pantalla y avisa si hay que actualizar algo. */
@@ -1980,10 +1980,8 @@ function onScan(raw, source) {
   if (caja && S.cat.prods.get(caja.c)) {
     var pc = S.cat.prods.get(caja.c);
     beep(true);
-    var lc = addToRecep(pc.c, S.cat.ub.get(pc.c) || '', 0, caja.n);
-    renderRecep();
-    showLastScan('📦 Caja: ' + pc.d + '  +' + fmtN(caja.n) + ' u  (total ' + fmtN(lineUnits(lc)) + ')', true, lc.k);
-    refocusScan(); camResume();
+    if (source === 'camara') closeCamera();
+    cajaConocidaPedirCant(pc, caja);   // v2.9.6: pregunta cuántas cajas vinieron
     return;
   }
   var tl0 = Date.now();
@@ -2332,6 +2330,22 @@ function cajaRecepBuscar(code) {
   $('s-hint').innerHTML = '<b>📦 Caja ' + esc(cola(code)) + '</b>: <b>escaneá una unidad de adentro</b> (si el producto es nuevo, lo registramos) o escribí el nombre del artículo.';
   renderSearch();
   setTimeout(function () { $('s-input').focus(); }, 60);
+}
+/** v2.9.6: caja ya aprendida: pregunta cuántas cajas vinieron y suma cajas x unidades. */
+function cajaConocidaPedirCant(pc, caja) {
+  modal('📦 Caja de ' + pc.d, '<p><b>' + esc(pc.d) + '</b> ' + esc(pc.p) + '<br><span class="muted">Cada caja trae ' + fmtN(caja.n) + ' u</span></p>' +
+    '<label class="field-label">¿Cuántas cajas vinieron?</label>' +
+    '<input id="cc-c" class="input input-big" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" value="1">',
+    [{ label: 'Cancelar', value: false }, { label: 'SUMAR', value: true, cls: 'btn-primary' }]).then(function (ok) {
+    var nc = parseInt(($('cc-c') || {}).value, 10) || 0;
+    if (!ok) { refocusScan(); camResume(); return; }
+    if (nc < 1 || nc > 999) { toast('Poné cuántas cajas vinieron (1 o más)', 'err'); return cajaConocidaPedirCant(pc, caja); }
+    var lc = addToRecep(pc.c, S.cat.ub.get(pc.c) || '', 0, caja.n * nc);
+    renderRecep();
+    showLastScan('📦 Caja: ' + pc.d + '  +' + fmtN(caja.n * nc) + ' u  (total ' + fmtN(lineUnits(lc)) + ')', true, lc.k);
+    refocusScan(); camResume();
+  });
+  setTimeout(function () { var el = $('cc-c'); if (el) { el.focus(); el.select(); } }, 60);
 }
 /** v2.9.3: la caja Y la unidad de adentro son nuevas: se registran las dos (el producto va a ALTAS_SUGERIDAS para darlo de alta en SIGA). */
 function cajaRecepProductoNuevo(caja, unidad) {
