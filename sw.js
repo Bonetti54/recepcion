@@ -13,7 +13,7 @@
  *
  * Para publicar un cambio de este archivo, subir el número de CACHE.
  */
-var CACHE = 'recepcion-v2.9.6';
+var CACHE = 'recepcion-v2.9.7';
 var PANTALLA = './index.html';
 var ESTATICOS = ['./manifest.webmanifest', './html5-qrcode.min.js', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 var LIBRERIAS = ['https://bonetti54.github.io/recepcion/html5-qrcode.min.js'];
@@ -50,7 +50,8 @@ function redPrimero(req, cacheKey) {
     var timer = setTimeout(function () {
       caches.match(cacheKey).then(function (r) { if (!listo && r) { listo = true; resolve(r); } });
     }, 6000);
-    fetch(req).then(function (resp) {
+    // v2.9.7: sin la caché HTTP del navegador (GitHub la guarda 10 min): la versión nueva llega al toque.
+    fetch(new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' })).then(function (resp) {
       clearTimeout(timer);
       if (resp && resp.ok) {
         var copia = resp.clone();

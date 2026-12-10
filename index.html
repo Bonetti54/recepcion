@@ -864,7 +864,7 @@ function callGas(fn, args, timeoutMs, meta) {
 // =====================================================================
 //  VERSIÓN, MEDICIÓN DE TIEMPOS (etapa 1) Y PWA (etapa 2)
 // =====================================================================
-var FRONT_VERSION = '2.9.6';
+var FRONT_VERSION = '2.9.7';
 var API_REQUERIDA = 5;          // versión del servidor que necesita esta pantalla
 
 /** Compara la versión del servidor con la que espera la pantalla y avisa si hay que actualizar algo. */
@@ -1290,7 +1290,7 @@ function searchCatalog(q) {
 // =====================================================================
 function renderHome() {
   $('home-user').textContent = S.user ? S.user.nombre : '';
-  $('home-empresa').textContent = (S.cfg.empresa || '') + (S.user && S.user.rol === 'ADMIN' ? ' · ADMIN' : '');
+  $('home-empresa').textContent = (S.cfg.empresa || '') + (S.user && S.user.rol === 'ADMIN' ? ' · ADMIN' : '') + ' · v' + FRONT_VERSION;
   $('btn-cajas').classList.toggle('hidden', !puedeCajas());
   var box = $('home-open');
   box.innerHTML = '';
