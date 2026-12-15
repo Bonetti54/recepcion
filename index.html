@@ -818,6 +818,18 @@ function call(fn) {
   var t0 = Date.now();
   var enviar = function () { return MODO === 'api' ? callApi(fn, args, timeoutMs, meta) : callGas(fn, args, timeoutMs, meta); };
   var p = enviar();
+  // v2.9.8: guardar una caja es seguro de repetir y el servidor puede estar ocupado un rato (otra operación con el bloqueo):
+  // reintenta solo hasta 3 veces, esperando unos segundos, antes de mostrar el cartel.
+  if (fn === 'apiAprenderCaja') {
+    var intentoCaja = function (n) {
+      return p.catch(function (e) {
+        if (!e || e.code !== 'OCUPADO' || n >= 3) throw e;
+        metric(fn, Date.now() - t0, '', false, 'OCUPADO', 'reintento ' + (n + 1));
+        return new Promise(function (ok) { setTimeout(ok, 4000); }).then(function () { meta.srv = ''; p = enviar(); return intentoCaja(n + 1); });
+      });
+    };
+    p = intentoCaja(0);
+  }
   if (LECTURAS[fn]) {
     p = p.catch(function (e) {
       if (!e || e.code !== 'RED' || navigator.onLine === false) throw e;
@@ -864,7 +876,7 @@ function callGas(fn, args, timeoutMs, meta) {
 // =====================================================================
 //  VERSIÓN, MEDICIÓN DE TIEMPOS (etapa 1) Y PWA (etapa 2)
 // =====================================================================
-var FRONT_VERSION = '2.9.7';
+var FRONT_VERSION = '2.9.8';
 var API_REQUERIDA = 5;          // versión del servidor que necesita esta pantalla
 
 /** Compara la versión del servidor con la que espera la pantalla y avisa si hay que actualizar algo. */
