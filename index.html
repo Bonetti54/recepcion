@@ -816,7 +816,11 @@ function call(fn) {
   var timeoutMs = fn === 'apiCatalogo' || LARGAS[fn] ? 150000 : (LECTURAS[fn] ? 20000 : 40000);
   var meta = { srv: '' };
   var t0 = Date.now();
-  var enviar = function () { return MODO === 'api' ? callApi(fn, args, timeoutMs, meta) : callGas(fn, args, timeoutMs, meta); };
+  var enviar = function () {
+    // v2.9.9: sin wifi no se espera 40 s: se falla al toque (las cajas van a la cola del teléfono)
+    if (fn === 'apiAprenderCaja' && navigator.onLine === false) return Promise.reject({ code: 'RED', msg: 'Sin wifi.' });
+    return MODO === 'api' ? callApi(fn, args, timeoutMs, meta) : callGas(fn, args, timeoutMs, meta);
+  };
   var p = enviar();
   // v2.9.8: guardar una caja es seguro de repetir y el servidor puede estar ocupado un rato (otra operación con el bloqueo):
   // reintenta solo hasta 3 veces, esperando unos segundos, antes de mostrar el cartel.
@@ -828,7 +832,16 @@ function call(fn) {
         return new Promise(function (ok) { setTimeout(ok, 4000); }).then(function () { meta.srv = ''; p = enviar(); return intentoCaja(n + 1); });
       });
     };
-    p = intentoCaja(0);
+    p = intentoCaja(0).catch(function (e) {
+      // v2.9.9: sin conexión y caja de un producto que ya existe: queda en el teléfono y se manda sola al volver el wifi
+      var a = args[1] || {};
+      if (e && e.code === 'RED' && a.codigo) {
+        cajaEncolar(a);
+        return { codigo: a.codigo, unidades: a.unidades, pendiente: true };
+      }
+      if (e && e.code === 'RED') e.msg = 'Sin wifi. Este producto es nuevo y necesita conexión para guardarse. Seguí con los demás y volvé a escanear esta caja cuando haya señal.';
+      throw e;
+    });
   }
   if (LECTURAS[fn]) {
     p = p.catch(function (e) {
@@ -876,7 +889,7 @@ function callGas(fn, args, timeoutMs, meta) {
 // =====================================================================
 //  VERSIÓN, MEDICIÓN DE TIEMPOS (etapa 1) Y PWA (etapa 2)
 // =====================================================================
-var FRONT_VERSION = '2.9.8';
+var FRONT_VERSION = '2.9.9';
 var API_REQUERIDA = 5;          // versión del servidor que necesita esta pantalla
 
 /** Compara la versión del servidor con la que espera la pantalla y avisa si hay que actualizar algo. */
@@ -1143,6 +1156,7 @@ function afterLogin(inicio) {
     if (d.config.medirTiempos === false) { MET.off = true; MET.q = []; store.set('rm_met', []); }
     return ensureCatalog();
   }).then(function () {
+    setTimeout(enviarColaCajas, 1500);
     busy(false);
     // Si había una operación abierta antes de que venciera la sesión, volver a ella.
     var cur = store.get('rm_cur');
@@ -1180,6 +1194,8 @@ setInterval(function () {
   if (!S.token) return;
   var min = (S.cfg && S.cfg.minutosInactividad) || 15;
   if (Date.now() - S.lastActivity > min * 60000) {
+    // v2.9.9: sin wifi no se cierra la sesión (volver a entrar con PIN necesita red); se cierra al volver la señal
+    if (navigator.onLine === false) return;
     S.token = null;
     closeSheets();
     showLogin('Sesión cerrada por inactividad. Tu operación quedó guardada.');
@@ -1699,12 +1715,53 @@ function doSync() {
     } else if (e.code !== 'SESION') scheduleSync(8000);
   });
 }
+/* v2.9.9: cola de cajas aprendidas sin conexión (se guarda en el teléfono y se manda sola) */
+var colaCajasBusy = false;
+function cajaEncolar(a) {
+  var q = store.get('rm_cola_cajas') || [];
+  q = q.filter(function (x) { return x.caja !== a.caja; });
+  q.push({ caja: a.caja, codigo: a.codigo, unidades: a.unidades, proveedor: a.proveedor || '', unidadBarras: a.unidadBarras || '', descNueva: '', esCaja: !!a.esCaja });
+  store.set('rm_cola_cajas', q);
+  toast('📶 Sin wifi: la caja quedó en el teléfono y se manda sola', 'ok');
+  avisoSinWifi();
+}
+function enviarColaCajas() {
+  var q = store.get('rm_cola_cajas') || [];
+  if (!q.length || colaCajasBusy || !S.token || navigator.onLine === false) return;
+  colaCajasBusy = true;
+  var item = q[0];
+  call('apiAprenderCaja', S.token, { caja: item.caja, codigo: item.codigo, unidades: item.unidades, proveedor: item.proveedor, unidadBarras: item.unidadBarras, descNueva: '', esCaja: item.esCaja, ver: S.cat ? S.cat.version : '' })
+    .then(function (res) {
+      if (res && res.pendiente) { colaCajasBusy = false; return; }   // seguía sin red: queda en la cola
+      var q2 = (store.get('rm_cola_cajas') || []).filter(function (x) { return x.caja !== item.caja; });
+      store.set('rm_cola_cajas', q2);
+      colaCajasBusy = false;
+      if (q2.length) setTimeout(enviarColaCajas, 300); else toast('✔ Cajas guardadas en el servidor', 'ok');
+    }, function (e) {
+      colaCajasBusy = false;
+      if (e && e.code !== 'RED' && e.code !== 'OCUPADO' && e.code !== 'SESION') {   // error definitivo: se saca para no trabar la cola
+        store.set('rm_cola_cajas', (store.get('rm_cola_cajas') || []).filter(function (x) { return x.caja !== item.caja; }));
+        toast('Una caja no se pudo guardar: ' + (e.msg || e.code), 'err');
+        setTimeout(enviarColaCajas, 300);
+      }
+    });
+}
+setInterval(enviarColaCajas, 30000);
+var sinWifiAvisado = false;
+function avisoSinWifi() {
+  var el = $('sync');
+  if (el) el.title = 'Sin wifi: seguí escaneando, se sincroniza solo';
+  if (!sinWifiAvisado) { sinWifiAvisado = true; toast('📶 Sin wifi: seguí escaneando, se sincroniza solo cuando vuelva', 'err'); }
+}
+window.addEventListener('offline', avisoSinWifi);
 function setSync(st) {
   var el = $('sync');
   el.className = 'sync ' + (st === 'ok' ? '' : st);
   el.title = st === 'ok' ? 'Guardado en la planilla' : st === 'pending' ? 'Guardado en el teléfono, sincronizando…' : 'Sin conexión: guardado solo en el teléfono';
 }
 window.addEventListener('online', function () {
+  sinWifiAvisado = false;
+  setTimeout(enviarColaCajas, 800);
   if (S.recep) scheduleSync(500);
   if (S.screen === 'login' && !$('login-users').children.length) loadUsers();
 });
