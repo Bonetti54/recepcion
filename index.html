@@ -889,7 +889,7 @@ function callGas(fn, args, timeoutMs, meta) {
 // =====================================================================
 //  VERSIÓN, MEDICIÓN DE TIEMPOS (etapa 1) Y PWA (etapa 2)
 // =====================================================================
-var FRONT_VERSION = '2.9.9';
+var FRONT_VERSION = '2.9.10';
 var API_REQUERIDA = 5;          // versión del servidor que necesita esta pantalla
 
 /** Compara la versión del servidor con la que espera la pantalla y avisa si hay que actualizar algo. */
@@ -2369,6 +2369,12 @@ function openUnknown(code) {
 function ean13Dig(d12) { var s = 0, i; for (i = 0; i < 12; i++) s += (+d12.charAt(i)) * (i % 2 ? 3 : 1); return (10 - s % 10) % 10; }
 /** Un código de caja de 14 dígitos (DUN-14/ITF-14) suele ser: 1 dígito de empaque + los 12 primeros del EAN-13 de la unidad + dígito nuevo.
  *  Devuelve los artículos del maestro cuyo EAN es ese (o [] si no hay). Sin IA, sin gastar nada. */
+function eanDeCaja(code) {
+  if (!/^\d{14}$/.test(code) || code.charAt(0) === '0') return '';
+  var body = code.substring(1, 13); return body + ean13Dig(body);
+}
+/** v2.9.10: código de barras de la unidad, chiquito (últimos 6 dígitos) para confirmar que es el producto. */
+function bcChico(bc) { return bc ? '<br><span class="muted" style="font-size:12px">Unidad ' + esc(cola(bc)) + '</span>' : ''; }
 function deducirUnidadDeCaja(code) {
   if (!/^\d{14}$/.test(code) || code.charAt(0) === '0') return [];
   var body = code.substring(1, 13), ean = body + ean13Dig(body);
@@ -2444,7 +2450,8 @@ function cajaRecepPedirN(code, p, deducida) {
   S.cajaPend = null;
   var def = p.x > 1 ? p.x : '';
   modal('📦 Caja nueva', '<p>' + (deducida ? 'Por el código parece la caja de:' : 'Caja de:') + '<br><b>' + esc(p.d) + '</b> ' + esc(p.p) +
-    '<br><span class="muted">Caja ' + esc(cola(code)) + (p.x > 1 ? ' · el catálogo dice bulto x' + p.x : '') + '</span></p>' +
+    '<br><span class="muted">Caja ' + esc(cola(code)) + (p.x > 1 ? ' · el catálogo dice bulto x' + p.x : '') + '</span>' +
+    bcChico(deducida ? eanDeCaja(code) : (S.cat.ub.get(p.c) || '')) + '</p>' +
     '<label class="field-label">¿Cuántas unidades trae cada caja?</label>' +
     '<input id="cr-n" class="input input-big" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" value="' + esc(def) + '">' +
     '<label class="field-label">¿Cuántas cajas vinieron en esta recepción?</label>' +
@@ -2651,8 +2658,12 @@ function cajasOnScan(code) {
     return;
   }
   beep(true);
-  S.cj.caja = code; S.cj.esCaja = false; S.cj.paso = 'unidad';
+  S.cj.caja = code; S.cj.esCaja = false;
+  var dm = deducirUnidadDeCaja(code);     // v2.9.10: igual que en la recepción, se deduce el artículo por el código
+  if (dm.length === 1) return cajasPedirCantidad(dm[0], eanDeCaja(code), 0, true);
+  S.cj.paso = 'unidad';
   cajasPintar();
+  if (dm.length > 1) cajasElegir(dm, eanDeCaja(code));
 }
 
 function cajasElegir(matches, code) {
@@ -2664,20 +2675,22 @@ function cajasElegir(matches, code) {
 }
 
 /** Pide cuántas unidades trae la caja y la guarda. nActual = la caja ya estaba aprendida. */
-function cajasPedirCantidad(p, unidadBc, nActual) {
+function cajasPedirCantidad(p, unidadBc, nActual, deducida) {
   var caja = S.cj.caja;
   var otras = (S.cat.cjArt.get(p.c) || []).filter(function (x) { return x.bc !== caja; });
   var aviso = otras.length ? '<div class="warn-box">⚠ Este artículo ya tenía ' + (otras.length > 1 ? 'otras cajas: ' : 'la caja ') +
     otras.map(function (x) { return esc(cola(x.bc)) + ' de <b>' + fmtN(x.n) + ' u</b>'; }).join(', ') +
     '.<br>¿Cambió la cantidad que trae? Poné lo que trae <b>esta</b> caja.</div>' : '';
   var def = nActual || (otras.length ? otras[0].n : (p.x > 1 ? p.x : ''));
-  modal('¿Cuántas unidades trae la caja?', '<p><b>' + esc(p.d) + '</b> ' + esc(p.p) + '<br><span class="muted">Caja ' + esc(cola(caja)) +
-    (p.x > 1 ? ' · el catálogo dice bulto x' + p.x : '') + '</span></p>' + aviso +
+  modal('¿Cuántas unidades trae la caja?', (deducida ? '<p>Por el código parece la caja de:</p>' : '') + '<p><b>' + esc(p.d) + '</b> ' + esc(p.p) + '<br><span class="muted">Caja ' + esc(cola(caja)) +
+    (p.x > 1 ? ' · el catálogo dice bulto x' + p.x : '') + '</span>' + bcChico(unidadBc || (S.cat.ub.get(p.c) || '')) + '</p>' + aviso +
     '<input id="cj-n" class="input input-big" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" value="' + esc(def) + '">',
-    [{ label: 'Cancelar', value: false }, { label: 'GUARDAR CAJA', value: true, cls: 'btn-primary' }]).then(function (ok) {
+    [{ label: 'Cancelar', value: false }].concat(deducida ? [{ label: 'NO ES ESTE: escanear el de adentro', value: 'otro', cls: 'btn-warn' }] : [])
+      .concat([{ label: 'GUARDAR CAJA', value: true, cls: 'btn-primary' }])).then(function (ok) {
     var n = parseInt(($('cj-n') || {}).value, 10) || 0;
+    if (ok === 'otro') { S.cj.paso = 'unidad'; cajasPintar(); return; }
     if (!ok) { if (!nActual) { S.cj.paso = 'caja'; S.cj.caja = ''; cajasPintar(); } return; }
-    if (n < 2 || n > 9999) { toast('Poné cuántas unidades trae (2 o más)', 'err'); return cajasPedirCantidad(p, unidadBc, nActual); }
+    if (n < 2 || n > 9999) { toast('Poné cuántas unidades trae (2 o más)', 'err'); return cajasPedirCantidad(p, unidadBc, nActual, deducida); }
     var pasoUxb = (p.x !== n && puedeCorregir())
       ? modal('¿Cambiar el bulto en el catálogo?', '<p>El catálogo dice <b>' + fmtN(p.x) + '</b> por bulto y esta caja trae <b>' + fmtN(n) + '</b>.</p>' +
           '<p>¿Cambiar las unidades por bulto a <b>' + fmtN(n) + '</b>? Queda un aviso en la planilla para cambiarlo también en SIGA.</p>',
