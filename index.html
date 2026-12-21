@@ -182,9 +182,11 @@ textarea.input{resize:vertical;font-size:16px}
 .qty-display{text-align:center;font-family:var(--cond);font-weight:700;font-size:64px;line-height:1.05;margin:6px 0 2px}
 .qty-display small{font-size:22px;color:var(--muted);margin-left:6px}
 .qty-conv{text-align:center;color:var(--muted);font-weight:600;margin-bottom:6px}
-.lotvenc{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0}
-.lotvenc .input{font-size:16px;padding:10px}
 #q-nota{margin:6px 0}
+.vfecha{font-size:44px;font-weight:700;text-align:center;border:3px solid var(--blue);border-radius:12px;background:#fff;padding:8px;margin:8px 0 2px;white-space:nowrap}
+.vinfo{text-align:center;font-size:17px;min-height:24px;margin-bottom:8px;color:var(--muted)}
+.vinfo.mal{color:var(--red);font-weight:700}
+#v-pad button{font-size:28px}
 .quick{display:flex;gap:8px;margin:6px 0 8px}
 .quick button{flex:1;border:1.5px dashed #9AA6B4;background:transparent;border-radius:10px;min-height:44px;font-weight:700;font-size:16px;color:var(--ink)}
 .unk-title{background:var(--red);color:#fff;text-align:center;font-family:var(--cond);font-weight:700;font-size:26px;letter-spacing:1px;border-radius:12px;padding:14px}
@@ -574,10 +576,6 @@ textarea.input{resize:vertical;font-size:16px}
   <div class="qty-conv hidden" id="q-conv"></div>
   <input id="q-kb" class="input input-big hidden" type="text" inputmode="decimal" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="30" placeholder="Ej.: 15x13">
   <button type="button" class="mini-link" id="q-kbtog">⌨️ Usar el teclado del celular</button>
-  <div class="lotvenc hidden" id="q-lotvenc">
-    <input id="q-lote" class="input" placeholder="Lote" maxlength="40" autocomplete="off">
-    <input id="q-venc" class="input" type="date" title="Vencimiento">
-  </div>
   <textarea id="q-nota" class="input hidden" rows="2" maxlength="300" placeholder="Nota (opcional): marca, descripción…"></textarea>
   <div class="quick" id="q-quick"></div>
   <div class="keypad" id="q-pad"></div>
@@ -585,6 +583,21 @@ textarea.input{resize:vertical;font-size:16px}
     <button class="btn btn-ghost" id="q-cancel">Cancelar</button>
     <button class="btn btn-danger hidden" id="q-delete">Eliminar</button>
     <button class="btn btn-primary btn-grow" id="q-ok">AGREGAR</button>
+  </div>
+</div>
+
+<!-- v2.9.11: Fecha de vencimiento -->
+<div class="sheet hidden" id="sh-venc">
+  <div class="sheet-grip"></div>
+  <div class="qty-head" id="v-head"></div>
+  <div class="field-label">¿Cuándo vence?</div>
+  <div class="vfecha" id="v-fecha"></div>
+  <div class="vinfo" id="v-info"></div>
+  <div class="quick"><button type="button" class="hidden" id="v-igual"></button><button type="button" class="hidden" id="v-voz">🎤 Dictar</button><button type="button" id="v-no">No vence</button></div>
+  <div class="keypad" id="v-pad"></div>
+  <div class="sheet-actions">
+    <button class="btn btn-ghost" id="v-saltear">Saltear</button>
+    <button class="btn btn-primary btn-grow" id="v-ok">GUARDAR</button>
   </div>
 </div>
 
@@ -658,6 +671,7 @@ textarea.input{resize:vertical;font-size:16px}
 <div class="toast hidden" id="toast"></div>
 
 <!-- Lector de cámara (html5-qrcode 2.3.8) guardado en nuestro GitHub, con control de integridad (SRI): si el archivo se altera, el navegador no lo ejecuta. -->
+<script src="venc.js"></script>
 <script src="https://bonetti54.github.io/recepcion/html5-qrcode.min.js" integrity="sha384-c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+" crossorigin="anonymous"></script>
 <script>
 /* =====================================================================
@@ -889,7 +903,7 @@ function callGas(fn, args, timeoutMs, meta) {
 // =====================================================================
 //  VERSIÓN, MEDICIÓN DE TIEMPOS (etapa 1) Y PWA (etapa 2)
 // =====================================================================
-var FRONT_VERSION = '2.9.10';
+var FRONT_VERSION = '2.9.11';
 var API_REQUERIDA = 5;          // versión del servidor que necesita esta pantalla
 
 /** Compara la versión del servidor con la que espera la pantalla y avisa si hay que actualizar algo. */
@@ -1806,9 +1820,10 @@ function renderRecep() {
     if (l.b) extra.push(l.b + ' bulto(s) x' + p.x + (l.u ? ' + ' + l.u + ' u' : ''));
     if (l.lote) extra.push('Lote ' + l.lote);
     if (l.venc) extra.push('Vto ' + l.venc.split('-').reverse().join('/'));
+    else if (faltaVenc(l)) extra.push('📅 Falta vencimiento');
     b.innerHTML = '<div class="grow"><div class="d">' + esc(p.d) + '</div><div class="m">' + esc(p.p) + ' · Cód. ' + esc(l.c) +
       (extra.length ? ' · ' + esc(extra.join(' · ')) : '') + '</div></div><div class="q">' + fmtN(lineUnits(l)) + '<small>u</small></div>';
-    b.onclick = function () { openQtyEdit(l.k); };
+    b.onclick = function () { if (faltaVenc(l)) pedirVenc(l); else openQtyEdit(l.k); };
     box.appendChild(b);
   });
   S.flashKey = null;
@@ -2023,6 +2038,8 @@ function onScan(raw, source) {
   var code = cleanCode(raw);
   if (code.length < 2) return;
 
+  if (S.venc && !vencAlEscanear(code, source)) return;   // v2.9.11
+
   // Con la hoja de cantidad abierta: mismo producto => +1; otro producto => se agrega el actual y se sigue.
   if (S.qty && !$('sh-qty').classList.contains('hidden')) {
     if (S.qty.mode !== 'edit' && S.qty.mode !== 'inc' && S.qty.bc === code) {
@@ -2031,6 +2048,7 @@ function onScan(raw, source) {
       return;
     }
     if (S.qty.mode === 'add' && !qtyOk(true)) return;
+    if (S.venc) { S.venc.pend = [code, source]; beep(false); toast('Poné el vencimiento o tocá Saltear', 'err'); return; }   // el escaneo queda en espera
     if (S.qty && S.qty.mode !== 'add') closeSheets();
   }
   if (S.cajaPend && code !== S.cajaPend) {       // v2.9: se escaneó una unidad de adentro de la caja nueva
@@ -2080,7 +2098,7 @@ function openSheet(id) {
 function closeSheets(keepFocus) {
   document.querySelectorAll('.sheet').forEach(function (s) { s.classList.add('hidden'); });
   $('backdrop').classList.add('hidden');
-  S.qty = null; S.cajaPend = null;
+  S.qty = null; S.cajaPend = null; S.venc = null;
   if (!keepFocus) { refocusScan(); camResume(); }
 }
 $('backdrop').onclick = function () { if (cam || !$('sh-cam').classList.contains('hidden')) { S.camMode = false; closeCamera(); } closeSheets(); };
@@ -2237,10 +2255,6 @@ function setupQtySheet(q) {
   $('q-mode').classList.toggle('hidden', !canB);
   q.unit = 'U';
   document.querySelectorAll('#q-mode button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-m') === 'U'); });
-  // Lote / vencimiento
-  var lv = S.cfg.pedirLoteVenc && q.mode === 'add';
-  $('q-lotvenc').classList.toggle('hidden', !lv);
-  $('q-lote').value = q.lote || ''; $('q-venc').value = q.venc || '';
   // Nota (incidencias)
   $('q-nota').classList.toggle('hidden', q.mode !== 'inc');
   $('q-nota').value = '';
@@ -2285,6 +2299,12 @@ function openQtyEdit(key) {
   setupQtySheet({ mode: 'edit', p: p, bc: l.bc, key: key, val: String(lineUnits(l)) });
   $('q-prev').textContent = 'Cantidad TOTAL de este artículo (reemplaza la cargada)';
   $('q-prev').classList.remove('hidden');
+  if (vencActivo()) {
+    var bv = document.createElement('button');
+    bv.type = 'button'; bv.className = 'mini-link'; bv.textContent = '📅 ' + (l.venc ? 'Cambiar' : 'Cargar') + ' vencimiento';
+    bv.onclick = function () { noVence(l.c, false); closeSheets(true); pedirVenc(l, true); };
+    $('q-head').appendChild(bv);
+  }
 }
 function openQtyInc(bc, sug) {
   setupQtySheet({ mode: 'inc', p: null, bc: bc, sug: sug || '', val: '1' });
@@ -2339,23 +2359,120 @@ function qtyOk(silent) {
     showLastScan('⚠ Incidencia registrada: ' + q.bc + ' (' + n + ' u)', false);
     return true;
   }
-  var lote = '', venc = '';
-  if (S.cfg.pedirLoteVenc) {
-    lote = $('q-lote').value; venc = $('q-venc').value;
-    if (!venc && !silent) {
-      // vencimiento vacío: se permite pero se avisa una vez
-      if (!q.vencOk) { q.vencOk = true; toast('Sin fecha de vencimiento. Tocá de nuevo para agregar igual.', 'err'); return false; }
-    }
-  }
-  var l = addToRecep(q.p.c, q.bc, q.unit === 'B' ? n : 0, q.unit === 'B' ? 0 : n, lote, venc);
+  var l = addToRecep(q.p.c, q.bc, q.unit === 'B' ? n : 0, q.unit === 'B' ? 0 : n);
   if (q.fromUnknown) {
     S.recep.inc.unshift({ id: uid(), bc: q.fromUnknown, q: 0, nota: 'Código no asociado; el empleado eligió el artículo a mano', sug: q.p.c, t: Date.now() });
     touch();
   }
   closeSheets(silent); renderRecep();
   showLastScan('✔ ' + q.p.d + '  +' + fmtN(units) + ' u  (total ' + fmtN(lineUnits(l)) + ')', true);
+  pedirVenc(l);
   return true;
 }
+
+// ---------- v2.9.11: VENCIMIENTO (solo con PEDIR_LOTE_VENCIMIENTO = SI, solo recepciones)
+function vencActivo() {
+  return !!(window.Venc && S.cfg.pedirLoteVenc && S.recep && opOf(S.recep) === 'RECEPCION' && !esProvInventario({ nombre: S.recep.prov }));
+}
+function noVence(cod, v) {
+  var m = store.get('rm_novence') || {};
+  if (v === undefined) return !!m[cod];
+  if (v) m[cod] = 1; else delete m[cod];
+  store.set('rm_novence', m);
+}
+function faltaVenc(l) { return vencActivo() && !l.venc && !noVence(l.c); }
+function pedirVenc(l, cambiar) {
+  if (!vencActivo() || (!cambiar && noVence(l.c))) return;
+  var p = S.cat.prods.get(l.c) || { d: '(artículo ' + l.c + ')', p: '' };
+  var igual = '';
+  S.recep.lines.forEach(function (x) { if (!igual && x.c === l.c && x.venc && x.k !== l.k) igual = x.venc; });
+  S.venc = { k: l.k, c: l.c, bc: l.bc, txt: '', voz: null, igual: igual, pend: null, avisado: false };
+  $('v-head').innerHTML = '<div class="d">' + esc(p.d) + '</div><div class="m">' + esc(p.p) + ' · ' + fmtN(lineUnits(l)) + ' u</div>';
+  $('v-igual').classList.toggle('hidden', !igual);
+  if (igual) $('v-igual').textContent = 'Igual: ' + igual.split('-').reverse().join('/');
+  $('v-voz').classList.toggle('hidden', !Venc.hayVoz());
+  vencPintar();
+  openSheet('sh-venc');
+}
+function vencValor() { var v = S.venc; return v.voz || Venc.deNumeros(v.txt); }
+function vencPintar() {
+  var v = S.venc, f = vencValor(), t = v.txt, info = $('v-info');
+  var partes = [t.slice(0, 2), t.slice(2, 4), t.slice(4)].map(function (x) { return (x + '__').slice(0, 2); });
+  $('v-fecha').textContent = v.voz ? v.voz.texto : partes.join(' / ');
+  info.className = 'vinfo';
+  if (f) {
+    var dias = Math.round((new Date(f.iso + 'T12:00:00') - new Date(new Date().setHours(12, 0, 0, 0))) / 86400000);
+    info.textContent = (t.length === 4 && !v.voz ? f.texto + ' · ' : '') + (dias < 0 ? '⚠ YA VENCIÓ' : dias === 0 ? '⚠ Vence hoy' : 'Faltan ' + dias + ' días');
+    if (dias <= 0) info.className = 'vinfo mal';
+  } else if (t.length === 6) { info.textContent = 'Esa fecha no existe'; info.className = 'vinfo mal'; }
+  else info.textContent = 'Día, mes y año (o solo mes y año)';
+}
+/** Guarda la fecha en el renglón; si ya había otro del mismo artículo con esa fecha, los junta. */
+function vencGuardar(iso) {
+  var v = S.venc, r = S.recep, l = null, otro = null;
+  r.lines.forEach(function (x) { if (x.k === v.k) l = x; });
+  if (!l) return;
+  var key = l.c + '|' + l.lote + '|' + iso;
+  r.lines.forEach(function (x) { if (x !== l && x.k === key) otro = x; });
+  if (otro) {
+    otro.b += l.b; otro.u += l.u; otro.n += l.n; otro.t2 = Date.now();
+    r.lines = r.lines.filter(function (x) { return x !== l; });
+  } else { l.venc = iso; l.k = key; l.t2 = Date.now(); }
+  v.k = key;
+  touch();
+}
+function vencCerrar() {
+  var pend = S.venc && S.venc.pend;
+  closeSheets(!!pend); renderRecep();
+  if (pend) onScan(pend[0], pend[1]);
+}
+/** true = la fecha quedó resuelta y el escaneo sigue su camino. */
+function vencAlEscanear(code, source) {
+  var v = S.venc;
+  if ($('sh-venc').classList.contains('hidden')) { S.venc = null; return true; }
+  if (code === v.bc) {                                    // otra unidad del mismo producto
+    S.recep.lines.forEach(function (x) { if (x.k === v.k) { x.u += 1; x.t2 = Date.now(); $('v-head').querySelector('.m').textContent = fmtN(lineUnits(x)) + ' u'; } });
+    touch(); beep(true); return false;
+  }
+  var f = vencValor();
+  if (f && f.iso >= new Date().toISOString().slice(0, 10)) { vencGuardar(f.iso); closeSheets(true); renderRecep(); return true; }
+  v.pend = [code, source];
+  beep(false); toast('Poné el vencimiento o tocá Saltear', 'err');
+  return false;
+}
+buildKeypad($('v-pad'), ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'BORRAR', '0', '⌫'], function (k) {
+  var v = S.venc;
+  if (!v) return;
+  v.voz = null; v.avisado = false;
+  if (k === '⌫') v.txt = v.txt.slice(0, -1); else if (k === 'BORRAR') v.txt = ''; else if (v.txt.length < 6) v.txt += k;
+  vencPintar();
+});
+$('v-ok').onclick = function () {
+  var v = S.venc;
+  if (!v) return;
+  var f = vencValor();
+  if (!f) { beep(false); toast('Completá la fecha o tocá Saltear', 'err'); return; }
+  if (f.iso < new Date().toISOString().slice(0, 10) && !v.avisado) { v.avisado = true; beep(false); toast('Ya está vencido. Tocá GUARDAR de nuevo si es correcto.', 'err'); return; }
+  vencGuardar(f.iso); beep(true); vencCerrar();
+};
+$('v-igual').onclick = function () { if (S.venc) { vencGuardar(S.venc.igual); beep(true); vencCerrar(); } };
+$('v-no').onclick = function () { if (S.venc) { noVence(S.venc.c, true); vencCerrar(); } };
+$('v-saltear').onclick = function () { if (S.venc) vencCerrar(); };
+$('v-voz').onclick = function () {
+  var v = S.venc, r = Venc.reconocedor();
+  if (!v || !r) return;
+  $('v-info').className = 'vinfo'; $('v-info').textContent = '🎤 Escuchando…';
+  r.onresult = function (e) {
+    if (S.venc !== v) return;
+    var alt = e.results[0], f = null;
+    for (var i = 0; i < alt.length && !f; i++) f = Venc.deVoz(alt[i].transcript);
+    if (f) { v.voz = f; v.txt = ''; v.avisado = false; beep(true); vencPintar(); }
+    else { beep(false); $('v-info').textContent = 'No entendí: "' + alt[0].transcript + '"'; $('v-info').className = 'vinfo mal'; }
+  };
+  r.onerror = function (e) { if (S.venc === v) { $('v-info').textContent = e.error === 'network' ? 'El dictado necesita internet' : 'No se pudo escuchar. Usá el teclado.'; $('v-info').className = 'vinfo mal'; } };
+  r.onend = function () { if (S.venc === v && $('v-info').textContent === '🎤 Escuchando…') vencPintar(); };
+  try { r.start(); } catch (e) {}
+};
 
 // ---------- NO IDENTIFICADO
 function openUnknown(code) {
@@ -2418,6 +2535,7 @@ function cajaConocidaPedirCant(pc, caja) {
     var lc = addToRecep(pc.c, S.cat.ub.get(pc.c) || '', 0, caja.n * nc);
     renderRecep();
     showLastScan('📦 Caja: ' + pc.d + '  +' + fmtN(caja.n * nc) + ' u  (total ' + fmtN(lineUnits(lc)) + ')', true, lc.k);
+    pedirVenc(lc);
     refocusScan(); camResume();
   });
   setTimeout(function () { var el = $('cc-c'); if (el) { el.focus(); el.select(); } }, 60);
@@ -2476,6 +2594,7 @@ function cajaRecepPedirN(code, p, deducida) {
       renderRecep();
       beep(true);
       showLastScan('📦 Caja nueva: ' + p.d + '  +' + fmtN(n * nc) + ' u  (total ' + fmtN(lineUnits(lc)) + ')', true, lc.k);
+      pedirVenc(lc);
     }).catch(function (e) {
       busy(false); beep(false);
       alertMsg(e.code === 'PERMISO' ? 'No podés enseñar cajas' : 'No se pudo guardar la caja', e.msg);
