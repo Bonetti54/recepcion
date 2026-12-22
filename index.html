@@ -185,6 +185,7 @@ textarea.input{resize:vertical;font-size:16px}
 #q-nota{margin:6px 0}
 .vfecha{font-size:44px;font-weight:700;text-align:center;border:3px solid var(--blue);border-radius:12px;background:#fff;padding:8px;margin:8px 0 2px;white-space:nowrap}
 .vinfo{text-align:center;font-size:17px;min-height:24px;margin-bottom:8px;color:var(--muted)}
+.vinfo.hidden-empty:empty{display:none}
 .vinfo.mal{color:var(--red);font-weight:700}
 #v-pad button{font-size:28px}
 .quick{display:flex;gap:8px;margin:6px 0 8px}
@@ -576,8 +577,10 @@ textarea.input{resize:vertical;font-size:16px}
   <div class="qty-conv hidden" id="q-conv"></div>
   <input id="q-kb" class="input input-big hidden" type="text" inputmode="decimal" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="30" placeholder="Ej.: 15x13">
   <button type="button" class="btn btn-ghost hidden" id="q-voz">🎤 Dictar cantidad</button>
+  <div class="vinfo hidden-empty" id="q-oido"></div>
   <button type="button" class="mini-link" id="q-kbtog">⌨️ Usar el teclado del celular</button>
   <textarea id="q-nota" class="input hidden" rows="2" maxlength="300" placeholder="Nota (opcional): marca, descripción…"></textarea>
+  <button type="button" class="btn btn-ghost hidden" id="q-voznota" data-vozdesc="q-nota">🎤 Dictar descripción</button>
   <div class="quick" id="q-quick"></div>
   <div class="keypad" id="q-pad"></div>
   <div class="sheet-actions">
@@ -905,7 +908,7 @@ function callGas(fn, args, timeoutMs, meta) {
 // =====================================================================
 //  VERSIÓN, MEDICIÓN DE TIEMPOS (etapa 1) Y PWA (etapa 2)
 // =====================================================================
-var FRONT_VERSION = '2.9.14';
+var FRONT_VERSION = '2.9.15';
 var API_REQUERIDA = 5;          // versión del servidor que necesita esta pantalla
 
 /** Compara la versión del servidor con la que espera la pantalla y avisa si hay que actualizar algo. */
@@ -2281,6 +2284,9 @@ function setupQtySheet(q) {
   qtySet(q.val, true);
   $('q-voz').classList.toggle('hidden', !(window.Venc && Venc.hayVoz()));
   $('q-voz').textContent = '🎤 Dictar cantidad';
+  $('q-oido').textContent = '';
+  $('q-voznota').classList.toggle('hidden', !(q.mode === 'inc' && window.Venc && Venc.hayVoz()));
+  $('q-voznota').textContent = '🎤 Dictar descripción';
   openSheet('sh-qty');
   qkbAplicar();
 }
@@ -2488,22 +2494,27 @@ $('v-auto').onclick = function () { store.set('rm_vozauto', store.get('rm_vozaut
 // ---------- v2.9.12: cantidad dictada ("5 bultos por 12")
 $('q-voz').addEventListener('pointerdown', function (e) { e.preventDefault(); });
 $('q-voz').onclick = function () {
-  var q = S.qty, r = window.Venc && Venc.reconocedor(), b = $('q-voz');
-  if (!q || !r) return;
-  b.textContent = '🎤 Escuchando… ej.: "5 bultos por 12"';
-  r.onresult = function (e) {
-    if (S.qty !== q) return;
-    var alt = e.results[0], c = null;
-    for (var i = 0; i < alt.length && !(c && c.cuenta); i++) c = Venc.deCantidad(alt[i].transcript, q.p ? q.p.x : 1) || c;
-    if (!c || !c.cuenta) { beep(false); toast(c ? 'Decí cuántas trae el bulto: "5 bultos por 12"' : 'No entendí: "' + alt[0].transcript + '"', 'err'); return; }
-    q.unit = 'U';
-    document.querySelectorAll('#q-mode button').forEach(function (x) { x.classList.toggle('on', x.getAttribute('data-m') === 'U'); });
-    if (/[×+]/.test(c.cuenta)) qtyExpr(c.cuenta); else qtySet(c.cuenta, false);
-    beep(true);
-  };
-  r.onerror = function (e) { if (S.qty === q) toast(e.error === 'network' ? 'El dictado necesita internet' : 'No se pudo escuchar', 'err'); };
-  r.onend = function () { b.textContent = '🎤 Dictar cantidad'; };
-  try { r.start(); } catch (e) {}
+  var q = S.qty, b = $('q-voz'), info = $('q-oido');
+  if (!q || !window.Venc) return;
+  function decir(t, mal) { info.textContent = t; info.className = 'vinfo' + (mal ? ' mal' : ''); }
+  b.textContent = '🎤 Escuchando…'; decir('Decí, por ejemplo: "5 bultos por 12"');
+  function fin() { b.textContent = '🎤 Dictar cantidad'; }
+  Venc.escuchar({
+    parcial: function (t) { if (S.qty === q) decir('Oigo: ' + t); },
+    fallo: function (m) { fin(); if (S.qty === q) { beep(false); decir(m, true); } },
+    final: function (alts) {
+      fin();
+      if (S.qty !== q) return;
+      var c = null;
+      for (var i = 0; i < alts.length && !(c && c.cuenta); i++) c = Venc.deCantidad(alts[i], q.p ? q.p.x : 1) || c;
+      if (!c || !c.cuenta) { beep(false); decir(c ? 'Escuché "' + alts[0] + '". Decí cuántas trae el bulto: "5 bultos por 12"' : 'Escuché "' + alts[0] + '" y no encontré la cantidad', true); return; }
+      decir('Escuché: ' + alts[0]);
+      q.unit = 'U';
+      document.querySelectorAll('#q-mode button').forEach(function (x) { x.classList.toggle('on', x.getAttribute('data-m') === 'U'); });
+      if (/[×+]/.test(c.cuenta)) qtyExpr(c.cuenta); else qtySet(c.cuenta, false);
+      beep(true);
+    }
+  });
 };
 
 // ---------- NO IDENTIFICADO
@@ -2859,13 +2870,15 @@ function botonVozDesc(id) {
 document.addEventListener('click', function (e) {
   var b = e.target.closest ? e.target.closest('[data-vozdesc]') : null;
   if (!b) return;
-  var el = $(b.getAttribute('data-vozdesc')), r = Venc.reconocedor();
-  if (!el || !r) return;
+  var el = $(b.getAttribute('data-vozdesc'));
+  if (!el) return;
+  var rotulo = '🎤 Dictar descripción';
   b.textContent = '🎤 Escuchando…';
-  r.onresult = function (ev) { el.value = ev.results[0][0].transcript.trim().toUpperCase().slice(0, 120); beep(true); };
-  r.onerror = function (ev) { toast(ev.error === 'network' ? 'El dictado necesita internet' : 'No se pudo escuchar', 'err'); };
-  r.onend = function () { b.textContent = '🎤 Dictar descripción'; };
-  try { r.start(); } catch (x) {}
+  Venc.escuchar({
+    parcial: function (t) { b.textContent = '🎤 ' + t; },
+    fallo: function (m) { b.textContent = rotulo; toast(m, 'err'); },
+    final: function (alts) { b.textContent = rotulo; el.value = alts[0].trim().toUpperCase().slice(0, el.maxLength > 0 ? el.maxLength : 300); beep(true); }
+  });
 });
 function cajasProductoNuevo(unidadBc) {
   modal('🆕 Producto nuevo', '<p>La unidad <b>' + esc(unidadBc) + '</b> no está en el maestro de SIGA. Se guarda la caja y queda para dar de alta en SIGA.</p>' +
