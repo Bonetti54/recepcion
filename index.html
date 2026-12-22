@@ -905,7 +905,7 @@ function callGas(fn, args, timeoutMs, meta) {
 // =====================================================================
 //  VERSIÓN, MEDICIÓN DE TIEMPOS (etapa 1) Y PWA (etapa 2)
 // =====================================================================
-var FRONT_VERSION = '2.9.12';
+var FRONT_VERSION = '2.9.13';
 var API_REQUERIDA = 5;          // versión del servidor que necesita esta pantalla
 
 /** Compara la versión del servidor con la que espera la pantalla y avisa si hay que actualizar algo. */
@@ -2576,7 +2576,7 @@ function cajaConocidaPedirCant(pc, caja) {
 function cajaRecepProductoNuevo(caja, unidad) {
   S.cajaPend = null;
   modal('🆕 Producto nuevo', '<p>La caja <b>' + esc(cola(caja)) + '</b> y su unidad <b>' + esc(unidad) + '</b> no están en el maestro de SIGA. Se guardan las dos y el producto queda para dar de alta en SIGA.</p>' +
-    '<label class="field-label">¿Qué producto es?</label><input id="cn-desc" class="input" maxlength="120" autocomplete="off" placeholder="Marca, producto y contenido">' +
+    '<label class="field-label">¿Qué producto es?</label><input id="cn-desc" class="input" maxlength="120" autocomplete="off" placeholder="Marca, producto y contenido">' + botonVozDesc('cn-desc') +
     '<label class="field-label">¿Cuántas unidades trae la caja?</label><input id="cn-n" class="input input-big" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off">',
     [{ label: 'Cancelar', value: false }, { label: 'GUARDAR', value: true, cls: 'btn-primary' }]).then(function (ok) {
     var desc = (($('cn-desc') || {}).value || '').trim(), n = parseInt(($('cn-n') || {}).value, 10) || 0;
@@ -2852,9 +2852,24 @@ function cajasPedirCantidad(p, unidadBc, nActual, deducida) {
   setTimeout(function () { var el = $('cj-n'); if (el) { el.focus(); el.select(); } }, 60);
 }
 
+/** v2.9.13: botón para dictar la descripción de un artículo nuevo (se puede corregir a mano). */
+function botonVozDesc(id) {
+  return window.Venc && Venc.hayVoz() ? '<button type="button" class="btn btn-ghost" data-vozdesc="' + id + '">🎤 Dictar descripción</button>' : '';
+}
+document.addEventListener('click', function (e) {
+  var b = e.target.closest ? e.target.closest('[data-vozdesc]') : null;
+  if (!b) return;
+  var el = $(b.getAttribute('data-vozdesc')), r = Venc.reconocedor();
+  if (!el || !r) return;
+  b.textContent = '🎤 Escuchando…';
+  r.onresult = function (ev) { el.value = ev.results[0][0].transcript.trim().toUpperCase().slice(0, 120); beep(true); };
+  r.onerror = function (ev) { toast(ev.error === 'network' ? 'El dictado necesita internet' : 'No se pudo escuchar', 'err'); };
+  r.onend = function () { b.textContent = '🎤 Dictar descripción'; };
+  try { r.start(); } catch (x) {}
+});
 function cajasProductoNuevo(unidadBc) {
   modal('🆕 Producto nuevo', '<p>La unidad <b>' + esc(unidadBc) + '</b> no está en el maestro de SIGA. Se guarda la caja y queda para dar de alta en SIGA.</p>' +
-    '<label class="field-label">¿Qué producto es?</label><input id="cj-desc" class="input" maxlength="120" autocomplete="off" placeholder="Marca, producto y contenido">' +
+    '<label class="field-label">¿Qué producto es?</label><input id="cj-desc" class="input" maxlength="120" autocomplete="off" placeholder="Marca, producto y contenido">' + botonVozDesc('cj-desc') +
     '<label class="field-label">¿Cuántas unidades trae la caja?</label><input id="cj-n2" class="input input-big" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off">',
     [{ label: 'Cancelar', value: false }, { label: 'GUARDAR', value: true, cls: 'btn-primary' }]).then(function (ok) {
     var desc = (($('cj-desc') || {}).value || '').trim(), n = parseInt(($('cj-n2') || {}).value, 10) || 0;
