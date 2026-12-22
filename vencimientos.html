@@ -10,7 +10,7 @@ button{font-weight:700;cursor:pointer}.pri{background:#17202B;color:#fff}.azul{b
 #q{font-size:22px;border:3px solid #1F55D6}.on{background:#17202B;color:#fff}
 .art{background:#fff;border-radius:12px;padding:12px;margin-bottom:8px;display:grid;gap:8px;grid-template-columns:1fr}
 @media(min-width:800px){.art{grid-template-columns:2fr 90px 3fr auto;align-items:center}}
-.r{background:#fecaca}.o{background:#fed7aa}.y{background:#fef08a}
+.r{background:#fca5a5}.o{background:#fed7aa}.y{background:#fef08a}
 .stock{font-size:26px;font-weight:700}.chip{display:inline-block;background:#fff;border:1px solid #D5DBE2;border-radius:8px;padding:5px 9px;margin:0 6px 6px 0;font-weight:700}
 small{color:#4b5563;font-weight:400}#msg{position:fixed;left:8px;right:8px;bottom:8px;background:#17202B;color:#fff;border-radius:10px;padding:14px;text-align:center}
 #cam{max-width:420px;margin:0 auto}
@@ -65,21 +65,34 @@ function cargar() {
 $('rec').onclick = cargar;
 function dias(v) { return Math.round((new Date(v + 'T12:00:00') - new Date(new Date().setHours(12, 0, 0, 0))) / 86400000); }
 function corta(v) { return v.slice(8) + '/' + v.slice(5, 7) + '/' + v.slice(2, 4); }
-function primero(it) { return it.lotes.length ? dias(it.lotes[0].v) : 9999; }
+/** Con decisión tomada (ofertar, devolver, tirar, nada) pasa a "Decididos" y sale de las otras listas. */
+function decidido(l) { return !!(l.marca && l.marca.a !== 'AVISADO'); }
+function vivos(it) { return it.lotes.filter(function (l) { return !decidido(l); }); }
+function primero(it) { var v = vivos(it); return v.length ? dias(v[0].v) : 9999; }
+function enLista(it) { return !!(vivos(it).length || it.sinFecha || !it.lotes.length); }
 var TABS = {
   vencer: ['Por vencer', function (it) { return primero(it) <= DIAS; }],
   falta: ['Falta fecha', function (it) { return it.sinFecha > 0; }],
   decidir: ['Para decidir', function (it) { return it.lotes.some(function (l) { return l.marca && l.marca.a === 'AVISADO'; }); }],
-  todos: ['Todos', function () { return true; }]
+  todos: ['Todos', enLista],
+  decididos: ['Decididos', function (it) { return it.lotes.some(decidido); }]
 };
 function nombre(c) { var p = CAT.get(c); return p ? p.d + ' ' + (p.p || '') : 'Artículo ' + c; }
+var ACC = { OFERTAR: 'Ofertar', DEVOLVER: 'Devolver', TIRAR: 'Tirar', NADA: 'No hacer nada' };
+function tarjetaDecidida(it) {
+  return it.lotes.filter(decidido).map(function (l) {
+    return '<div class="art"><b>' + esc(nombre(it.c)) + '</b><div><small>Cantidad</small><div class="stock">' + l.q + '</div></div><div><span class="chip">' + corta(l.v) + '</span><span class="chip">' + esc(ACC[l.marca.a] || l.marca.a) + ' · ' + esc(l.marca.u) + '</span></div><div>' +
+      (ADMIN ? '<button data-m="VOLVER" data-c="' + esc(it.c) + '" data-v="' + l.v + '">Volver a la lista</button>' : '') + '</div></div>';
+  }).join('');
+}
 function tarjeta(it) {
-  var d = primero(it), av = it.lotes.filter(function (l) { return l.marca && l.marca.a === 'AVISADO'; })[0];
+  var ls = vivos(it);
+  var d = primero(it), av = ls.filter(function (l) { return l.marca && l.marca.a === 'AVISADO'; })[0];
   var botones = '<button data-ed="' + esc(it.c) + '" class="' + (it.sinFecha ? 'azul' : '') + '">' + (it.sinFecha ? 'Cargar fecha' : 'Corregir') + '</button> ';
   if (av && ADMIN) botones += ['OFERTAR', 'DEVOLVER', 'TIRAR', 'NADA'].map(function (a) { return '<button class="pri" data-m="' + a + '" data-c="' + esc(it.c) + '" data-v="' + av.v + '">' + (a === 'NADA' ? 'No hacer nada' : a.charAt(0) + a.slice(1).toLowerCase()) + '</button> '; }).join('');
-  else if (d <= DIAS && !(it.lotes[0] && it.lotes[0].marca)) botones += '<button class="pri" data-m="AVISADO" data-c="' + esc(it.c) + '" data-v="' + it.lotes[0].v + '">Avisar para decidir</button>';
+  else if (d <= DIAS && !(ls[0] && ls[0].marca)) botones += '<button class="pri" data-m="AVISADO" data-c="' + esc(it.c) + '" data-v="' + ls[0].v + '">Avisar para decidir</button>';
   return '<div class="art ' + (d <= 7 ? 'r' : d <= 15 ? 'o' : d <= DIAS ? 'y' : '') + '"><b>' + esc(nombre(it.c)) + '</b><div><small>Stock</small><div class="stock">' + it.stock + (it.pendiente ? '<small> +' + it.pendiente + '</small>' : '') + '</div></div><div>' +
-    it.lotes.map(function (l) { return '<span class="chip">' + corta(l.v) + ': ' + l.q + (l.marca ? ' · ' + esc(l.marca.a.toLowerCase()) : '') + '</span>'; }).join('') +
+    ls.map(function (l) { return '<span class="chip">' + corta(l.v) + ': ' + l.q + (l.marca ? ' · ' + esc(l.marca.a.toLowerCase()) : '') + '</span>'; }).join('') +
     (it.sinFecha ? '<span class="chip">sin fecha: ' + it.sinFecha + '</span>' : '') + (it.dudoso ? '<span class="chip">⚠ stock negativo en SIGA: no se descuenta</span>' : '') +
     (!it.dudoso && !it.lotes.length && !it.sinFecha ? '<span class="chip">sin stock según SIGA</span>' : '') + '</div><div>' + botones + '</div></div>';
 }
@@ -87,7 +100,7 @@ function pintar() {
   $('tabs').innerHTML = Object.keys(TABS).map(function (k) { return '<button data-t="' + k + '" class="' + (k === TAB ? 'on' : '') + '">' + TABS[k][0] + ' (' + ITEMS.filter(TABS[k][1]).length + ')</button>'; }).join('') +
     (TAB === 'vencer' ? '<select id="dias">' + [7, 15, 30, 90].map(function (n) { return '<option value="' + n + '"' + (n === DIAS ? ' selected' : '') + '>' + n + ' días</option>'; }).join('') + '</select>' : '');
   var l = ITEMS.filter(TABS[TAB][1]).sort(function (a, b) { return primero(a) - primero(b); });
-  $('lista').innerHTML = l.slice(0, 200).map(tarjeta).join('') || '<p>No hay nada acá.</p>';
+  $('lista').innerHTML = l.slice(0, 200).map(TAB === 'decididos' ? tarjetaDecidida : tarjeta).join('') || '<p>No hay nada acá.</p>';
 }
 // ---------- buscar, escanear y corregir
 function abrir(cod) {
