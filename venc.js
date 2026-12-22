@@ -60,6 +60,7 @@
         var n = u === undefined ? 0 : /^\d$/.test(u) ? +u : UNI[u];
         return n !== undefined && n < 10 ? String(DEC[d] + n) : DEC[d] + (u ? ' y ' + u : '');
       })
+      .replace(/\b(son|hay|cantidad|cada un[oa]|de a|en total)\b/g, ' ')
       .replace(/\bcien\b/g, '100')
       .replace(/[a-z]+/g, function (w) { return UNI.hasOwnProperty(w) ? String(UNI[w]) : w; })
       .replace(/(\s|\d)[x×*]\s*(?=\d)/g, '$1 por ').replace(/[.,]+$/, '').replace(/\s+/g, ' ').trim();
@@ -77,6 +78,29 @@
     r.lang = 'es-AR'; r.interimResults = false; r.maxAlternatives = 3;
     return r;
   }
+  /** Escucha una frase. Siempre termina en final(alternativas) o en fallo(mensaje): nunca queda mudo. */
+  var activo = null;
+  var ERRORES = { 'not-allowed': 'El micrófono está bloqueado. Habilitalo en los permisos del navegador.', 'service-not-allowed': 'El celular no permite dictar acá.',
+    'no-speech': 'No escuché nada. Tocá y hablá enseguida.', 'network': 'El dictado necesita internet.', 'audio-capture': 'No encontré el micrófono.' };
+  function escuchar(cb) {
+    var r = reconocedor();
+    if (!r) return cb.fallo('Este celular no permite dictar desde la app. Usá el micrófono del teclado.');
+    if (activo) { try { activo.onresult = activo.onerror = activo.onend = null; activo.abort(); } catch (e) {} }
+    activo = r;
+    var oido = '', listo = false;
+    function fin(f, x) { if (listo) return; listo = true; if (activo === r) activo = null; f(x); }
+    r.interimResults = true;                            // muestra lo que va oyendo
+    r.onresult = function (e) {
+      var res = e.results[e.results.length - 1], alts = [];
+      for (var i = 0; i < res.length; i++) alts.push(res[i].transcript);
+      oido = alts[0];
+      if (res.isFinal === false) { if (cb.parcial) cb.parcial(oido); }
+      else fin(cb.final, alts);
+    };
+    r.onerror = function (e) { if (e.error !== 'aborted') fin(cb.fallo, ERRORES[e.error] || 'No se pudo escuchar (' + e.error + ')'); };
+    r.onend = function () { if (oido) fin(cb.final, [oido]); else fin(cb.fallo, ERRORES['no-speech']); };
+    try { r.start(); } catch (e) { fin(cb.fallo, 'No se pudo abrir el micrófono. Tocá de nuevo.'); }
+  }
   function hayVoz() { return !!(g.SpeechRecognition || g.webkitSpeechRecognition) && !(g.navigator && g.navigator.standalone); }
-  g.Venc = { deNumeros: deNumeros, deVoz: deVoz, deCantidad: deCantidad, reconocedor: reconocedor, hayVoz: hayVoz };
+  g.Venc = { escuchar: escuchar, deNumeros: deNumeros, deVoz: deVoz, deCantidad: deCantidad, reconocedor: reconocedor, hayVoz: hayVoz };
 })(typeof window === 'undefined' ? globalThis : window);
