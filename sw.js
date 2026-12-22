@@ -13,7 +13,7 @@
  *
  * Para publicar un cambio de este archivo, subir el número de CACHE.
  */
-var CACHE = 'recepcion-v2.9.13';
+var CACHE = 'recepcion-v2.9.14';
 var PANTALLA = './index.html';
 var ESTATICOS = ['./manifest.webmanifest', './html5-qrcode.min.js', './venc.js', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 var LIBRERIAS = ['https://bonetti54.github.io/recepcion/html5-qrcode.min.js'];
@@ -87,7 +87,7 @@ self.addEventListener('fetch', function (event) {
   var url = new URL(req.url);
   if (esServidor(url)) return;                       // servidor: siempre directo a la red
   var mismoOrigen = url.origin === self.location.origin;
-  if (req.mode === 'navigate' || (mismoOrigen && /\/(index\.html)?$/.test(url.pathname))) {
+  if (mismoOrigen && /\/(index\.html)?$/.test(url.pathname)) {   // solo la app: las otras páginas no pisan la copia guardada
     event.respondWith(redPrimero(req, PANTALLA));
     return;
   }

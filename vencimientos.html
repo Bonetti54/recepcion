@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vencimientos</title>
+<style>
+body{margin:0;font-family:sans-serif;background:#EDF0F3;color:#111827;font-size:18px}
+main{max-width:1100px;margin:0 auto;padding:12px}
+input,select,button{font:inherit;border-radius:10px;border:1px solid #D5DBE2;padding:11px;background:#fff;color:inherit;box-sizing:border-box}
+button{font-weight:700;cursor:pointer}.pri{background:#17202B;color:#fff}.azul{background:#1F55D6;color:#fff}.hidden{display:none!important}
+.fila{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;align-items:center}.crece{flex:1;min-width:180px}
+#q{font-size:22px;border:3px solid #1F55D6}.on{background:#17202B;color:#fff}
+.art{background:#fff;border-radius:12px;padding:12px;margin-bottom:8px;display:grid;gap:8px;grid-template-columns:1fr}
+@media(min-width:800px){.art{grid-template-columns:2fr 90px 3fr auto;align-items:center}}
+.r{background:#fca5a5}.o{background:#fed7aa}.y{background:#fef08a}
+.stock{font-size:26px;font-weight:700}.chip{display:inline-block;background:#fff;border:1px solid #D5DBE2;border-radius:8px;padding:5px 9px;margin:0 6px 6px 0;font-weight:700}
+small{color:#4b5563;font-weight:400}#msg{position:fixed;left:8px;right:8px;bottom:8px;background:#17202B;color:#fff;border-radius:10px;padding:14px;text-align:center}
+#cam{max-width:420px;margin:0 auto}
+</style></head><body><main>
+<h2>Vencimientos</h2>
+<section id="login">
+  <div class="fila"><select id="usr" class="crece"></select><input id="pin" type="password" inputmode="numeric" maxlength="8" placeholder="PIN" autocomplete="off"><button id="entrar" class="pri">Entrar</button></div>
+</section>
+<section id="app" class="hidden">
+  <div class="fila"><input id="q" class="crece" placeholder="🔍 Buscar artículo o escanear…" autocomplete="off"><button id="bcam">📷 Cámara</button><button id="rec">↻</button></div>
+  <div id="cam" class="hidden"></div>
+  <div class="fila" id="tabs"></div>
+  <div class="fila"><small id="info"></small></div>
+  <div id="edit" class="hidden"></div>
+  <div id="lista"></div>
+</section>
+</main><div id="msg" class="hidden"></div>
+<script src="venc.js"></script>
+<script src="https://bonetti54.github.io/recepcion/html5-qrcode.min.js" integrity="sha384-c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+" crossorigin="anonymous"></script>
+<script>
+var API = null, TOKEN = '', CAT = new Map(), BC = new Map(), ITEMS = [], ADMIN = false, TAB = 'vencer', DIAS = 30, cam = null, ocupado = false;
+function $(x) { return document.getElementById(x); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+var tm; function msg(t) { $('msg').textContent = t; $('msg').classList.remove('hidden'); clearTimeout(tm); tm = setTimeout(function () { $('msg').classList.add('hidden'); }, 4000); }
+/** Mismo vínculo que la app de recepción (se guarda al abrir el enlace de vinculación). */
+try { API = JSON.parse(localStorage.getItem('rm_api') || 'null'); } catch (e) {}
+(function () { var q = {}; location.hash.slice(1).split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) q[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); });
+  if (q.u && q.k) { API = { u: q.u, k: q.k }; localStorage.setItem('rm_api', JSON.stringify(API)); history.replaceState(null, '', location.pathname); } })();
+function call(fn) {
+  var args = [].slice.call(arguments, 1);
+  if (!API) return Promise.reject({ msg: 'Este equipo no está vinculado: abrí primero el enlace de vinculación.' });
+  return fetch(API.u, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ k: API.k, fn: fn, args: args }) })
+    .then(function (r) { return r.json(); }, function () { throw { msg: 'Sin conexión' }; })
+    .then(function (r) { if (r.ok) return r.data; if (r.code === 'SESION') { $('app').classList.add('hidden'); $('login').classList.remove('hidden'); } throw r; });
+}
+function fallo(e) { ocupado = false; msg((e && e.msg) || 'No se pudo'); }
+call('apiListarUsuarios').then(function (d) { $('usr').innerHTML = d.usuarios.map(function (u) { return '<option value="' + esc(u.usuario) + '">' + esc(u.nombre) + '</option>'; }).join(''); }).catch(fallo);
+$('entrar').onclick = function () {
+  call('apiLogin', $('usr').value, $('pin').value, false).then(function (d) {
+    TOKEN = d.token; $('pin').value = ''; msg('Cargando artículos y stock…');
+    return call('apiCatalogo', TOKEN);
+  }).then(function (c) {
+    c.p.forEach(function (r) { CAT.set(r[0], { c: r[0], d: r[1], p: r[2] }); });
+    c.b.forEach(function (r) { BC.set(r[0], r[1]); });
+    $('login').classList.add('hidden'); $('app').classList.remove('hidden'); cargar();
+  }).catch(fallo);
+};
+$('pin').onkeydown = function (e) { if (e.key === 'Enter') $('entrar').onclick(); };
+function cargar() {
+  call('apiVencListar', TOKEN, '').then(function (d) { ITEMS = d.items; ADMIN = d.admin; $('info').textContent = 'Stock del Listado de SIGA del ' + d.stockFecha + '. Las fechas son calculadas: se vende primero lo que vence antes.'; pintar(); }).catch(fallo);
+}
+$('rec').onclick = cargar;
+function dias(v) { return Math.round((new Date(v + 'T12:00:00') - new Date(new Date().setHours(12, 0, 0, 0))) / 86400000); }
+function corta(v) { return v.slice(8) + '/' + v.slice(5, 7) + '/' + v.slice(2, 4); }
+/** Con decisión tomada (ofertar, devolver, tirar, nada) pasa a "Decididos" y sale de las otras listas. */
+function decidido(l) { return !!(l.marca && l.marca.a !== 'AVISADO'); }
+function vivos(it) { return it.lotes.filter(function (l) { return !decidido(l); }); }
+function primero(it) { var v = vivos(it); return v.length ? dias(v[0].v) : 9999; }
+function enLista(it) { return !!(vivos(it).length || it.sinFecha || !it.lotes.length); }
+var TABS = {
+  vencer: ['Por vencer', function (it) { return primero(it) <= DIAS; }],
+  falta: ['Falta fecha', function (it) { return it.sinFecha > 0; }],
+  decidir: ['Para decidir', function (it) { return it.lotes.some(function (l) { return l.marca && l.marca.a === 'AVISADO'; }); }],
+  todos: ['Todos', enLista],
+  decididos: ['Decididos', function (it) { return it.lotes.some(decidido); }]
+};
+function nombre(c) { var p = CAT.get(c); return p ? p.d + ' ' + (p.p || '') : 'Artículo ' + c; }
+var ACC = { OFERTAR: 'Ofertar', DEVOLVER: 'Devolver', TIRAR: 'Tirar', NADA: 'No hacer nada' };
+function tarjetaDecidida(it) {
+  return it.lotes.filter(decidido).map(function (l) {
+    return '<div class="art"><b>' + esc(nombre(it.c)) + '</b><div><small>Cantidad</small><div class="stock">' + l.q + '</div></div><div><span class="chip">' + corta(l.v) + '</span><span class="chip">' + esc(ACC[l.marca.a] || l.marca.a) + ' · ' + esc(l.marca.u) + '</span></div><div>' +
+      (ADMIN ? '<button data-m="VOLVER" data-c="' + esc(it.c) + '" data-v="' + l.v + '">Volver a la lista</button>' : '') + '</div></div>';
+  }).join('');
+}
+function tarjeta(it) {
+  var ls = vivos(it);
+  var d = primero(it), av = ls.filter(function (l) { return l.marca && l.marca.a === 'AVISADO'; })[0];
+  var botones = '<button data-ed="' + esc(it.c) + '" class="' + (it.sinFecha ? 'azul' : '') + '">' + (it.sinFecha ? 'Cargar fecha' : 'Corregir') + '</button> ';
+  if (av && ADMIN) botones += ['OFERTAR', 'DEVOLVER', 'TIRAR', 'NADA'].map(function (a) { return '<button class="pri" data-m="' + a + '" data-c="' + esc(it.c) + '" data-v="' + av.v + '">' + (a === 'NADA' ? 'No hacer nada' : a.charAt(0) + a.slice(1).toLowerCase()) + '</button> '; }).join('');
+  else if (d <= DIAS && !(ls[0] && ls[0].marca)) botones += '<button class="pri" data-m="AVISADO" data-c="' + esc(it.c) + '" data-v="' + ls[0].v + '">Avisar para decidir</button>';
+  return '<div class="art ' + (d <= 7 ? 'r' : d <= 15 ? 'o' : d <= DIAS ? 'y' : '') + '"><b>' + esc(nombre(it.c)) + '</b><div><small>Stock</small><div class="stock">' + it.stock + (it.pendiente ? '<small> +' + it.pendiente + '</small>' : '') + '</div></div><div>' +
+    ls.map(function (l) { return '<span class="chip">' + corta(l.v) + ': ' + l.q + (l.marca ? ' · ' + esc(l.marca.a.toLowerCase()) : '') + '</span>'; }).join('') +
+    (it.sinFecha ? '<span class="chip">sin fecha: ' + it.sinFecha + '</span>' : '') + (it.dudoso ? '<span class="chip">⚠ stock negativo en SIGA: no se descuenta</span>' : '') +
+    (!it.dudoso && !it.lotes.length && !it.sinFecha ? '<span class="chip">sin stock según SIGA</span>' : '') + '</div><div>' + botones + '</div></div>';
+}
+function pintar() {
+  $('tabs').innerHTML = Object.keys(TABS).map(function (k) { return '<button data-t="' + k + '" class="' + (k === TAB ? 'on' : '') + '">' + TABS[k][0] + ' (' + ITEMS.filter(TABS[k][1]).length + ')</button>'; }).join('') +
+    (TAB === 'vencer' ? '<select id="dias">' + [7, 15, 30, 90].map(function (n) { return '<option value="' + n + '"' + (n === DIAS ? ' selected' : '') + '>' + n + ' días</option>'; }).join('') + '</select>' : '');
+  var l = ITEMS.filter(TABS[TAB][1]).sort(function (a, b) { return primero(a) - primero(b); });
+  $('lista').innerHTML = l.slice(0, 200).map(TAB === 'decididos' ? tarjetaDecidida : tarjeta).join('') || '<p>No hay nada acá.</p>';
+}
+// ---------- buscar, escanear y corregir
+function abrir(cod) {
+  call('apiVencListar', TOKEN, cod).then(function (d) {
+    var it = d.items[0];
+    ITEMS = ITEMS.filter(function (x) { return x.c !== cod; }); if (it.lotes.length) ITEMS.push(it);
+    editar(it); pintar();
+  }).catch(fallo);
+}
+function renglon(v, q) {
+  return '<div class="fila ren"><input class="f crece" inputmode="numeric" placeholder="Vence: día mes año (150327)" value="' + (v ? corta(v) : '') + '"><input class="n" inputmode="numeric" size="6" placeholder="Cantidad" value="' + (q || '') + '">' +
+    (Venc.hayVoz() ? '<button class="voz">🎤</button>' : '') + '<button class="quitar">✕</button></div>';
+}
+function editar(it) {
+  var e = $('edit');
+  e.dataset.c = it.c;
+  e.innerHTML = '<div class="art" style="display:block"><b>' + esc(nombre(it.c)) + '</b><p>Stock SIGA: <b>' + it.stock + '</b>' + (it.pendiente ? ' + ' + it.pendiente + ' recibidos sin cargar' : '') +
+    '. Poné lo que hay en góndola y depósito con cada fecha. Reemplaza lo anterior.</p><div id="rens">' +
+    (it.lotes.map(function (l) { return renglon(l.v, l.q); }).join('') || renglon('', it.sinFecha || '')) +
+    '</div><div class="fila"><button id="mas">+ Otra fecha</button><button id="ok" class="pri crece">Guardar</button><button id="cerrar">Cerrar</button></div></div>';
+  e.classList.remove('hidden');
+  e.scrollIntoView();
+  var f = e.querySelector('.f'); if (f && !cam) f.focus();
+}
+function fecha(t) { t = t.trim(); var r = Venc.deNumeros(t.replace(/\D/g, '')) || Venc.deVoz(t); return r && r.iso; }
+$('edit').addEventListener('click', function (e) {
+  var b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'mas') $('rens').insertAdjacentHTML('beforeend', renglon('', ''));
+  else if (b.id === 'cerrar') $('edit').classList.add('hidden');
+  else if (b.className === 'quitar') b.parentNode.remove();
+  else if (b.className === 'voz') {
+    var inp = b.parentNode.querySelector('.f'), r = Venc.reconocedor(); if (!r) return;
+    b.textContent = '…';
+    r.onresult = function (ev) { var x = Venc.deVoz(ev.results[0][0].transcript); if (x) inp.value = x.texto; else msg('No entendí: ' + ev.results[0][0].transcript); };
+    r.onerror = function () { msg('No se pudo escuchar'); };
+    r.onend = function () { b.textContent = '🎤'; };
+    r.start();
+  } else if (b.id === 'ok') {
+    var lista = [], mal = false;
+    $('rens').querySelectorAll('.ren').forEach(function (x) {
+      var t = x.querySelector('.f').value, q = parseInt(x.querySelector('.n').value, 10), v = fecha(t);
+      if (!t.trim() && !q) return;
+      if (!v || !(q > 0)) mal = true; else lista.push({ v: v, q: q });
+    });
+    if (mal) return msg('Revisá la fecha y la cantidad de cada renglón');
+    if (!lista.length && !confirm('¿Borrar todas las fechas de este artículo?')) return;
+    if (ocupado) return; ocupado = true;
+    var cod = $('edit').dataset.c;
+    call('apiVencGuardar', TOKEN, cod, lista).then(function (it) {
+      ocupado = false; ITEMS = ITEMS.filter(function (x) { return x.c !== cod; }); if (it.lotes.length) ITEMS.push(it);
+      $('edit').classList.add('hidden'); pintar(); msg('Guardado'); $('q').value = ''; $('q').focus();
+    }).catch(fallo);
+  }
+});
+$('lista').addEventListener('click', function (e) {
+  var b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.ed) return abrir(b.dataset.ed);
+  if (b.dataset.m === 'TIRAR' && !confirm('¿Marcar para tirar?')) return;
+  call('apiVencMarcar', TOKEN, b.dataset.c, b.dataset.v, b.dataset.m, '').then(function () { msg('Listo'); cargar(); }).catch(fallo);
+});
+$('tabs').addEventListener('click', function (e) { if (e.target.dataset.t) { TAB = e.target.dataset.t; pintar(); } });
+$('tabs').addEventListener('change', function (e) { DIAS = +e.target.value; pintar(); });
+function porCodigo(c) { return BC.get(c) || BC.get(c.replace(/^0+/, '')) || (CAT.has(c) ? c : ''); }
+$('q').addEventListener('keydown', function (e) {
+  if (e.key !== 'Enter') return;
+  var t = this.value.trim(), c = porCodigo(t);
+  if (c) { this.value = ''; abrir(c); } else if (/^\d+$/.test(t)) msg('Código no encontrado');
+});
+$('q').addEventListener('input', function () {
+  var t = this.value.trim().toLowerCase();
+  if (t.length < 3 || /^\d+$/.test(t)) return pintar();
+  var pal = t.split(/\s+/), r = [];
+  CAT.forEach(function (p) { var n = (p.d + ' ' + p.p).toLowerCase(); if (r.length < 30 && pal.every(function (x) { return n.indexOf(x) >= 0; })) r.push(p); });
+  $('lista').innerHTML = r.map(function (p) { return '<div class="art"><b>' + esc(p.d + ' ' + p.p) + '</b><div></div><div></div><div><button data-ed="' + esc(p.c) + '">Ver fechas</button></div></div>'; }).join('') || '<p>No encontré ese artículo.</p>';
+});
+function pararCam() { var c = cam; cam = null; $('cam').classList.add('hidden'); if (c) c.stop().then(function () { c.clear(); }).catch(function () {}); }
+$('bcam').onclick = function () {
+  if (cam) return pararCam();
+  if (!window.Html5Qrcode) return msg('La cámara no está disponible');
+  $('cam').classList.remove('hidden');
+  cam = new Html5Qrcode('cam');
+  cam.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 280, height: 140 } }, function (t) {
+    var c = porCodigo(t); if (!c) return msg('Código no encontrado: ' + t);
+    pararCam(); abrir(c);
+  }, function () {}).catch(function () { pararCam(); msg('No se pudo abrir la cámara'); });
+};
+</script></body></html>
