@@ -1,7 +1,7 @@
 /* Fechas de vencimiento: interpreta lo tipeado o dictado. Lo usan index.html y prueba-voz.html. */
 (function (g) {
   var MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-  var UNI = { cero: 0, un: 1, uno: 1, primero: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10,
+  var UNI = { cero: 0, una: 1, un: 1, uno: 1, primero: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10,
     once: 11, doce: 12, trece: 13, catorce: 14, quince: 15, dieciseis: 16, diecisiete: 17, dieciocho: 18, diecinueve: 19, veinte: 20,
     veintiun: 21, veintiuno: 21, veintidos: 22, veintitres: 23, veinticuatro: 24, veinticinco: 25, veintiseis: 26, veintisiete: 27,
     veintiocho: 28, veintinueve: 29, treinta: 30 };
@@ -52,6 +52,23 @@
     if (nums.length === 1) return deNumeros(nums[0]);
     return null;
   }
+  /** Cantidad dictada: "5 bultos por 12 unidades", "3 cajas", "2 bultos de 24 y 6 sueltas", "48". Devuelve una cuenta ("5×12+6"). */
+  var DEC = { treinta: 30, cuarenta: 40, cincuenta: 50, sesenta: 60, setenta: 70, ochenta: 80, noventa: 90 };
+  function deCantidad(t, uxb) {
+    t = String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/(treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa)( y ([a-z]+|\d))?/g, function (x, d, _, u) {
+        var n = u === undefined ? 0 : /^\d$/.test(u) ? +u : UNI[u];
+        return n !== undefined && n < 10 ? String(DEC[d] + n) : DEC[d] + (u ? ' y ' + u : '');
+      })
+      .replace(/\bcien\b/g, '100')
+      .replace(/[a-z]+/g, function (w) { return UNI.hasOwnProperty(w) ? String(UNI[w]) : w; })
+      .replace(/(\s|\d)[x×*]\s*(?=\d)/g, '$1 por ').replace(/[.,]+$/, '').replace(/\s+/g, ' ').trim();
+    var m = /^(\d{1,4})( (?:bultos?|cajas?|packs?|fardos?))?(?: (?:por|de) (\d{1,4}))?(?: unidad(?:es)?)?(?: (?:y|mas) (\d{1,4})(?: (?:sueltas?|unidad(?:es)?))?)?$/.exec(t);
+    if (!m) return null;
+    var por = m[3] ? +m[3] : (m[2] ? (uxb > 1 ? uxb : 0) : 1);
+    if (!por) return { falta: true };                  // dijo bultos y no se sabe cuántas trae
+    return { cuenta: m[1] + (m[2] || m[3] ? '×' + por : '') + (m[4] ? '+' + m[4] : '') };
+  }
   /** iPhone con la app en la pantalla de inicio: WebKit no deja usar el dictado desde la página. */
   function reconocedor() {
     var R = g.SpeechRecognition || g.webkitSpeechRecognition;
@@ -61,5 +78,5 @@
     return r;
   }
   function hayVoz() { return !!(g.SpeechRecognition || g.webkitSpeechRecognition) && !(g.navigator && g.navigator.standalone); }
-  g.Venc = { deNumeros: deNumeros, deVoz: deVoz, reconocedor: reconocedor, hayVoz: hayVoz };
+  g.Venc = { deNumeros: deNumeros, deVoz: deVoz, deCantidad: deCantidad, reconocedor: reconocedor, hayVoz: hayVoz };
 })(typeof window === 'undefined' ? globalThis : window);

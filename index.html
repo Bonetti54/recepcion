@@ -575,6 +575,7 @@ textarea.input{resize:vertical;font-size:16px}
   <div class="qty-display"><span id="q-val">1</span><small id="q-unit">u</small></div>
   <div class="qty-conv hidden" id="q-conv"></div>
   <input id="q-kb" class="input input-big hidden" type="text" inputmode="decimal" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="30" placeholder="Ej.: 15x13">
+  <button type="button" class="btn btn-ghost hidden" id="q-voz">🎤 Dictar cantidad</button>
   <button type="button" class="mini-link" id="q-kbtog">⌨️ Usar el teclado del celular</button>
   <textarea id="q-nota" class="input hidden" rows="2" maxlength="300" placeholder="Nota (opcional): marca, descripción…"></textarea>
   <div class="quick" id="q-quick"></div>
@@ -593,6 +594,7 @@ textarea.input{resize:vertical;font-size:16px}
   <div class="field-label">¿Cuándo vence?</div>
   <div class="vfecha" id="v-fecha"></div>
   <div class="vinfo" id="v-info"></div>
+  <button type="button" class="mini-link" id="v-auto"></button>
   <div class="quick"><button type="button" class="hidden" id="v-igual"></button><button type="button" class="hidden" id="v-voz">🎤 Dictar</button><button type="button" id="v-no">No vence</button></div>
   <div class="keypad" id="v-pad"></div>
   <div class="sheet-actions">
@@ -903,7 +905,7 @@ function callGas(fn, args, timeoutMs, meta) {
 // =====================================================================
 //  VERSIÓN, MEDICIÓN DE TIEMPOS (etapa 1) Y PWA (etapa 2)
 // =====================================================================
-var FRONT_VERSION = '2.9.11';
+var FRONT_VERSION = '2.9.12';
 var API_REQUERIDA = 5;          // versión del servidor que necesita esta pantalla
 
 /** Compara la versión del servidor con la que espera la pantalla y avisa si hay que actualizar algo. */
@@ -2277,6 +2279,8 @@ function setupQtySheet(q) {
   });
   $('q-delete').classList.toggle('hidden', q.mode !== 'edit');
   qtySet(q.val, true);
+  $('q-voz').classList.toggle('hidden', !(window.Venc && Venc.hayVoz()));
+  $('q-voz').textContent = '🎤 Dictar cantidad';
   openSheet('sh-qty');
   qkbAplicar();
 }
@@ -2393,6 +2397,12 @@ function pedirVenc(l, cambiar) {
   $('v-voz').classList.toggle('hidden', !Venc.hayVoz());
   vencPintar();
   openSheet('sh-venc');
+  vencAutoPintar();
+  if (store.get('rm_vozauto') === true && Venc.hayVoz()) $('v-voz').onclick();
+}
+function vencAutoPintar() {
+  $('v-auto').classList.toggle('hidden', !Venc.hayVoz());
+  $('v-auto').textContent = 'Escuchar solo al abrir: ' + (store.get('rm_vozauto') === true ? 'SÍ' : 'NO');
 }
 function vencValor() { var v = S.venc; return v.voz || Venc.deNumeros(v.txt); }
 function vencPintar() {
@@ -2471,6 +2481,28 @@ $('v-voz').onclick = function () {
   };
   r.onerror = function (e) { if (S.venc === v) { $('v-info').textContent = e.error === 'network' ? 'El dictado necesita internet' : 'No se pudo escuchar. Usá el teclado.'; $('v-info').className = 'vinfo mal'; } };
   r.onend = function () { if (S.venc === v && $('v-info').textContent === '🎤 Escuchando…') vencPintar(); };
+  try { r.start(); } catch (e) {}
+};
+
+$('v-auto').onclick = function () { store.set('rm_vozauto', store.get('rm_vozauto') !== true); vencAutoPintar(); };
+// ---------- v2.9.12: cantidad dictada ("5 bultos por 12")
+$('q-voz').addEventListener('pointerdown', function (e) { e.preventDefault(); });
+$('q-voz').onclick = function () {
+  var q = S.qty, r = window.Venc && Venc.reconocedor(), b = $('q-voz');
+  if (!q || !r) return;
+  b.textContent = '🎤 Escuchando… ej.: "5 bultos por 12"';
+  r.onresult = function (e) {
+    if (S.qty !== q) return;
+    var alt = e.results[0], c = null;
+    for (var i = 0; i < alt.length && !(c && c.cuenta); i++) c = Venc.deCantidad(alt[i].transcript, q.p ? q.p.x : 1) || c;
+    if (!c || !c.cuenta) { beep(false); toast(c ? 'Decí cuántas trae el bulto: "5 bultos por 12"' : 'No entendí: "' + alt[0].transcript + '"', 'err'); return; }
+    q.unit = 'U';
+    document.querySelectorAll('#q-mode button').forEach(function (x) { x.classList.toggle('on', x.getAttribute('data-m') === 'U'); });
+    if (/[×+]/.test(c.cuenta)) qtyExpr(c.cuenta); else qtySet(c.cuenta, false);
+    beep(true);
+  };
+  r.onerror = function (e) { if (S.qty === q) toast(e.error === 'network' ? 'El dictado necesita internet' : 'No se pudo escuchar', 'err'); };
+  r.onend = function () { b.textContent = '🎤 Dictar cantidad'; };
   try { r.start(); } catch (e) {}
 };
 
