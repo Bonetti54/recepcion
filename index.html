@@ -908,7 +908,7 @@ function callGas(fn, args, timeoutMs, meta) {
 // =====================================================================
 //  VERSIÓN, MEDICIÓN DE TIEMPOS (etapa 1) Y PWA (etapa 2)
 // =====================================================================
-var FRONT_VERSION = '2.9.15';
+var FRONT_VERSION = '2.9.16';
 var API_REQUERIDA = 5;          // versión del servidor que necesita esta pantalla
 
 /** Compara la versión del servidor con la que espera la pantalla y avisa si hay que actualizar algo. */
@@ -1852,9 +1852,10 @@ function renderRecep() {
 }
 
 function incMenu(x) {
-  modal('Incidencia', '<p>Código: <b>' + esc(x.bc) + '</b></p>' + (x.nota ? '<p>' + esc(x.nota) + '</p>' : ''),
-    [{ label: 'Cerrar', value: false }, { label: 'Eliminar', value: true, cls: 'btn-danger' }]
-  ).then(function (del) {
+  var bot = [{ label: 'Cerrar', value: false }, { label: 'Eliminar', value: true, cls: 'btn-danger' }];
+  if (vencActivo()) bot.splice(1, 0, { label: '📅 Vencimiento', value: 'venc', cls: 'btn-primary' });
+  modal('Incidencia', '<p>Código: <b>' + esc(x.bc) + '</b></p>' + (x.nota ? '<p>' + esc(x.nota) + '</p>' : ''), bot).then(function (del) {
+    if (del === 'venc') { pedirVencInc(x); return; }
     if (!del) return;
     S.recep.inc = S.recep.inc.filter(function (y) { return y.id !== x.id; });
     touch(); renderRecep();
@@ -2364,9 +2365,11 @@ function qtyOk(silent) {
     return false;
   }
   if (q.mode === 'inc') {
-    S.recep.inc.unshift({ id: uid(), bc: q.bc, q: n, nota: $('q-nota').value.trim(), sug: q.sug || '', t: Date.now() });
+    var inc = { id: uid(), bc: q.bc, q: n, nota: $('q-nota').value.trim(), sug: q.sug || '', t: Date.now() };
+    S.recep.inc.unshift(inc);
     touch(); closeSheets(); renderRecep();
     showLastScan('⚠ Incidencia registrada: ' + q.bc + ' (' + n + ' u)', false);
+    pedirVencInc(inc);
     return true;
   }
   var l = addToRecep(q.p.c, q.bc, q.unit === 'B' ? n : 0, q.unit === 'B' ? 0 : n);
@@ -2406,6 +2409,19 @@ function pedirVenc(l, cambiar) {
   vencAutoPintar();
   if (store.get('rm_vozauto') === true && Venc.hayVoz()) $('v-voz').onclick();
 }
+/** v2.9.16: fecha de una incidencia. Va dentro de la nota ("Vence 31/03/2027"), que ya se guarda en la planilla. */
+function pedirVencInc(x) {
+  if (!vencActivo()) return;
+  S.venc = { inc: x.id, c: '', bc: null, txt: '', voz: null, igual: '', pend: null, avisado: false };
+  $('v-head').innerHTML = '<div class="d">⚠ ' + esc(x.nota.replace(RE_VENCE, '') || 'Incidencia ' + x.bc) + '</div><div class="m">' + esc(x.bc) + ' · ' + fmtN(x.q) + ' u</div>';
+  $('v-igual').classList.add('hidden');
+  $('v-voz').classList.toggle('hidden', !Venc.hayVoz());
+  vencPintar();
+  openSheet('sh-venc');
+  vencAutoPintar();
+  if (store.get('rm_vozauto') === true && Venc.hayVoz()) $('v-voz').onclick();
+}
+var RE_VENCE = /( · )?Vence \d\d\/\d\d\/\d{4}$/;
 function vencAutoPintar() {
   $('v-auto').classList.toggle('hidden', !Venc.hayVoz());
   $('v-auto').textContent = 'Escuchar solo al abrir: ' + (store.get('rm_vozauto') === true ? 'SÍ' : 'NO');
@@ -2426,6 +2442,15 @@ function vencPintar() {
 /** Guarda la fecha en el renglón; si ya había otro del mismo artículo con esa fecha, los junta. */
 function vencGuardar(iso) {
   var v = S.venc, r = S.recep, l = null, otro = null;
+  if (v.inc) {
+    r.inc.forEach(function (x) {
+      if (x.id !== v.inc) return;
+      var base = x.nota.replace(RE_VENCE, '').slice(0, 280);
+      x.nota = (base ? base + ' · ' : '') + 'Vence ' + iso.split('-').reverse().join('/');
+    });
+    touch();
+    return;
+  }
   r.lines.forEach(function (x) { if (x.k === v.k) l = x; });
   if (!l) return;
   var key = l.c + '|' + l.lote + '|' + iso;
@@ -2472,7 +2497,7 @@ $('v-ok').onclick = function () {
   vencGuardar(f.iso); beep(true); vencCerrar();
 };
 $('v-igual').onclick = function () { if (S.venc) { vencGuardar(S.venc.igual); beep(true); vencCerrar(); } };
-$('v-no').onclick = function () { if (S.venc) { noVence(S.venc.c, true); vencCerrar(); } };
+$('v-no').onclick = function () { if (S.venc) { if (!S.venc.inc) noVence(S.venc.c, true); vencCerrar(); } };
 $('v-saltear').onclick = function () { if (S.venc) vencCerrar(); };
 $('v-voz').onclick = function () {
   var v = S.venc, r = Venc.reconocedor();
