@@ -908,7 +908,7 @@ function callGas(fn, args, timeoutMs, meta) {
 // =====================================================================
 //  VERSIÓN, MEDICIÓN DE TIEMPOS (etapa 1) Y PWA (etapa 2)
 // =====================================================================
-var FRONT_VERSION = '2.9.16';
+var FRONT_VERSION = '2.9.17';
 var API_REQUERIDA = 5;          // versión del servidor que necesita esta pantalla
 
 /** Compara la versión del servidor con la que espera la pantalla y avisa si hay que actualizar algo. */
@@ -2902,7 +2902,7 @@ document.addEventListener('click', function (e) {
   Venc.escuchar({
     parcial: function (t) { b.textContent = '🎤 ' + t; },
     fallo: function (m) { b.textContent = rotulo; toast(m, 'err'); },
-    final: function (alts) { b.textContent = rotulo; el.value = alts[0].trim().toUpperCase().slice(0, el.maxLength > 0 ? el.maxLength : 300); beep(true); }
+    final: function (alts) { b.textContent = rotulo; el.value = (Venc.marcas ? Venc.marcas(alts[0]) : alts[0]).trim().toUpperCase().slice(0, el.maxLength > 0 ? el.maxLength : 300); beep(true); }
   });
 });
 function cajasProductoNuevo(unidadBc) {

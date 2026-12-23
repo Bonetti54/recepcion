@@ -13,7 +13,7 @@
  *
  * Para publicar un cambio de este archivo, subir el número de CACHE.
  */
-var CACHE = 'recepcion-v2.9.16';
+var CACHE = 'recepcion-v2.9.17';
 var PANTALLA = './index.html';
 var ESTATICOS = ['./manifest.webmanifest', './html5-qrcode.min.js', './venc.js', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 var LIBRERIAS = ['https://bonetti54.github.io/recepcion/html5-qrcode.min.js'];
@@ -21,7 +21,8 @@ var LIBRERIAS = ['https://bonetti54.github.io/recepcion/html5-qrcode.min.js'];
 self.addEventListener('install', function (event) {
   event.waitUntil(
     caches.open(CACHE).then(function (c) {
-      return c.addAll([PANTALLA].concat(ESTATICOS)).then(function () {
+      // 'reload': que la versión nueva no se arme con archivos viejos de la caché del navegador.
+      return c.addAll([PANTALLA].concat(ESTATICOS).map(function (u) { return new Request(u, { cache: 'reload' }); })).then(function () {
         // La biblioteca externa es opcional: si falla, la app igual funciona (con lector y búsqueda).
         return Promise.all(LIBRERIAS.map(function (u) { return c.add(u).catch(function () {}); }));
       });
