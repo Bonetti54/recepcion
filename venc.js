@@ -101,6 +101,9 @@
     r.onend = function () { if (oido) fin(cb.final, [oido]); else fin(cb.fallo, ERRORES['no-speech']); };
     try { r.start(); } catch (e) { fin(cb.fallo, 'No se pudo abrir el micrófono. Tocá de nuevo.'); }
   }
+  /** Marcas que el dictado escribe como palabra común. Agregar acá: [lo que entiende, la marca]. */
+  var MARCAS = [[/\b[zs]a(f|ph)ir[ou]s?\b/gi, 'SAPHIRUS']];
+  function marcas(texto) { return MARCAS.reduce(function (t, m) { return t.replace(m[0], m[1]); }, String(texto)); }
   function hayVoz() { return !!(g.SpeechRecognition || g.webkitSpeechRecognition) && !(g.navigator && g.navigator.standalone); }
-  g.Venc = { escuchar: escuchar, deNumeros: deNumeros, deVoz: deVoz, deCantidad: deCantidad, reconocedor: reconocedor, hayVoz: hayVoz };
+  g.Venc = { marcas: marcas, escuchar: escuchar, deNumeros: deNumeros, deVoz: deVoz, deCantidad: deCantidad, reconocedor: reconocedor, hayVoz: hayVoz };
 })(typeof window === 'undefined' ? globalThis : window);
