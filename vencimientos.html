@@ -15,7 +15,9 @@ button{font-weight:700;cursor:pointer}.pri{background:#17202B;color:#fff}.azul{b
 small{color:#4b5563;font-weight:400}#msg{position:fixed;left:8px;right:8px;bottom:8px;background:#17202B;color:#fff;border-radius:10px;padding:14px;text-align:center}
 #cam{max-width:420px;margin:0 auto}
 </style></head><body><main>
+<a id="volver" class="hidden" href="./">← Volver a la app</a>
 <h2>Vencimientos</h2>
+<script>if (/[?&]app=1/.test(location.search)) document.getElementById('volver').className = '';</script>
 <section id="login">
   <div class="fila"><select id="usr" class="crece"></select><input id="pin" type="password" inputmode="numeric" maxlength="8" placeholder="PIN" autocomplete="off"><button id="entrar" class="pri">Entrar</button></div>
 </section>

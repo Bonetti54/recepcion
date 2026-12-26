@@ -239,6 +239,7 @@ textarea.input{resize:vertical;font-size:16px}
 .btn-aju{background:#b45309;color:#fff}
 .btn-con{background:#9d174d;color:#fff}
 .btn-inv{background:#0f5257;color:#fff}
+.btn-ven{background:#1F55D6;color:#fff;grid-column:1/-1;display:flex;align-items:center;justify-content:center;text-align:center;text-decoration:none}
 .badge-dev{background:#ede9fe;color:#5b21b6}
 .badge-aju{background:#ffedd5;color:#9a3412}
 .badge-con{background:#fce7f3;color:#9d174d}
@@ -294,7 +295,8 @@ textarea.input{resize:vertical;font-size:16px}
 @media (min-width:700px){
   .user-grid{grid-template-columns:repeat(3,1fr)}
   .keypad button{min-height:66px}
-  .op-row{grid-template-columns:repeat(4,1fr)}
+  .op-row{grid-template-columns:repeat(5,1fr)}
+  .op-row .btn-ven{grid-column:auto}
 }
 </style>
 
@@ -339,6 +341,7 @@ textarea.input{resize:vertical;font-size:16px}
         <button class="btn btn-aju btn-lg" id="btn-new-aju">±<br>AJUSTE</button>
         <button class="btn btn-con btn-lg" id="btn-new-con">🧾<br>CONSUMO INTERNO</button>
         <button class="btn btn-inv btn-lg" id="btn-new-inv">📋<br>INVENTARIO</button>
+        <button class="btn btn-ven btn-lg" id="btn-venc">📅<br>VENCIMIENTOS</button>
       </div>
       <button class="btn btn-ghost btn-cajas hidden" id="btn-cajas">📦 Enseñar cajas</button>
       <h3 class="section-title">En proceso</h3>
@@ -908,7 +911,7 @@ function callGas(fn, args, timeoutMs, meta) {
 // =====================================================================
 //  VERSIÓN, MEDICIÓN DE TIEMPOS (etapa 1) Y PWA (etapa 2)
 // =====================================================================
-var FRONT_VERSION = '2.9.17';
+var FRONT_VERSION = '2.9.18';
 var API_REQUERIDA = 5;          // versión del servidor que necesita esta pantalla
 
 /** Compara la versión del servidor con la que espera la pantalla y avisa si hay que actualizar algo. */
@@ -1374,6 +1377,7 @@ function countItems(lines) {
   return Object.keys(s).length;
 }
 $('btn-history').onclick = function () { go('history'); };
+$('btn-venc').onclick = function () { location.href = 'vencimientos.html?app=1'; };
 $('btn-new').onclick = function () { startNew('RECEPCION'); };
 $('btn-new-dev').onclick = function () { startNew('DEVOLUCION'); };
 $('btn-new-aju').onclick = function () { startNew('AJUSTE'); };
